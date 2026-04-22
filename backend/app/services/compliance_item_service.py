@@ -1,0 +1,139 @@
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+from fastapi import HTTPException, status
+from sqlalchemy.orm import Session, joinedload
+
+from app.models.activity_log import ActivityLog
+from app.models.compliance_item import ComplianceItem
+from app.models.enums import ComplianceFrequency
+from app.schemas.compliance_item import ComplianceItemUpdate
+from app.services.access import accessible_company_ids
+from app.services.recurrence_service import RecurrenceService
+
+
+class ComplianceItemService:
+    def __init__(self, db: Session):
+        self.db = db
+
+    def _base_query(self):
+        return self.db.query(ComplianceItem).options(
+            joinedload(ComplianceItem.company),
+            joinedload(ComplianceItem.assigned_user),
+        )
+
+    def _append_activity(
+        self,
+        *,
+        actor_user_id: uuid.UUID,
+        compliance_item_id: uuid.UUID,
+        action: str,
+        metadata: dict[str, Any] | None,
+    ) -> None:
+        self.db.add(
+            ActivityLog(
+                compliance_item_id=compliance_item_id,
+                user_id=actor_user_id,
+                action=action,
+                metadata_json=metadata,
+            )
+        )
+
+    def list_for_user(
+        self,
+        user_id: uuid.UUID,
+        *,
+        company_id: uuid.UUID | None = None,
+        is_active: bool | None = None,
+    ) -> list[ComplianceItem]:
+        accessible = accessible_company_ids(self.db, user_id)
+        if not accessible:
+            return []
+        q = self._base_query().filter(ComplianceItem.company_id.in_(accessible))
+        if company_id is not None:
+            q = q.filter(ComplianceItem.company_id == company_id)
+        if is_active is not None:
+            q = q.filter(ComplianceItem.is_active == is_active)
+        return q.order_by(ComplianceItem.created_at.desc()).all()
+
+    def get_by_id(self, item_id: uuid.UUID) -> ComplianceItem | None:
+        return self._base_query().filter(ComplianceItem.id == item_id).first()
+
+    def create(
+        self,
+        *,
+        actor_user_id: uuid.UUID,
+        company_id: uuid.UUID,
+        title: str,
+        description: str | None,
+        frequency: ComplianceFrequency,
+        day_of_month: int | None,
+        month_of_year: int | None,
+        custom_interval_days: int | None,
+        assigned_user_id: uuid.UUID | None,
+    ) -> ComplianceItem:
+        item = ComplianceItem(
+            company_id=company_id,
+            title=title,
+            description=description,
+            frequency=frequency,
+            day_of_month=day_of_month,
+            month_of_year=month_of_year,
+            custom_interval_days=custom_interval_days,
+            assigned_user_id=assigned_user_id,
+            is_active=True,
+        )
+        self.db.add(item)
+        self.db.flush()
+        self._append_activity(
+            actor_user_id=actor_user_id,
+            compliance_item_id=item.id,
+            action="compliance_item.created",
+            metadata={
+                "company_id": str(company_id),
+                "title": title,
+                "frequency": frequency.value,
+            },
+        )
+        RecurrenceService(self.db).ensure_first_instance_for_item(item, auto_commit=False)
+        self.db.commit()
+        reloaded = self.get_by_id(item.id)
+        if reloaded is None:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Failed to reload compliance item after create",
+            )
+        return reloaded
+
+    def update(
+        self,
+        item: ComplianceItem,
+        *,
+        actor_user_id: uuid.UUID,
+        payload: ComplianceItemUpdate,
+    ) -> ComplianceItem:
+        data = payload.model_dump(exclude_unset=True)
+        if not data:
+            reloaded = self.get_by_id(item.id)
+            if reloaded is None:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Compliance item not found")
+            return reloaded
+        for k, v in data.items():
+            setattr(item, k, v)
+        self._append_activity(
+            actor_user_id=actor_user_id,
+            compliance_item_id=item.id,
+            action="compliance_item.updated",
+            metadata={"changes": payload.model_dump(exclude_unset=True, mode="json")},
+        )
+        self.db.commit()
+        reloaded = self.get_by_id(item.id)
+        if reloaded is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Compliance item not found")
+        return reloaded
+
+    def delete(self, item: ComplianceItem) -> None:
+        self.db.delete(item)
+        self.db.commit()

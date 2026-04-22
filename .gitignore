@@ -1,0 +1,12 @@
+**/.venv/
+**/node_modules/
+**/__pycache__/
+**/*.pyc
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+**/dist/
+**/.DS_Store
+
+backend/.env
+frontend/.env

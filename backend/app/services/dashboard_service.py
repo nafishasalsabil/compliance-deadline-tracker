@@ -1,0 +1,298 @@
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, time, timedelta, timezone
+
+from sqlalchemy import and_, or_
+from sqlalchemy.orm import Session, aliased, joinedload
+
+from app.models.activity_log import ActivityLog
+from app.models.compliance_instance import ComplianceInstance
+from app.models.compliance_item import ComplianceItem
+from app.models.enums import ComplianceInstanceStatus
+from app.schemas.dashboard import DashboardSummaryResponse
+from app.services.access import accessible_company_ids
+
+
+class DashboardService:
+    def __init__(self, db: Session):
+        self.db = db
+
+    @staticmethod
+    def _utc_day_start(dt: datetime) -> datetime:
+        dt = dt.astimezone(timezone.utc)
+        return datetime.combine(dt.date(), time.min, tzinfo=timezone.utc)
+
+    @staticmethod
+    def _utc_start_of_iso_week(dt: datetime) -> datetime:
+        dt = dt.astimezone(timezone.utc)
+        d = dt.date()
+        monday = d - timedelta(days=d.isoweekday() - 1)
+        return datetime.combine(monday, time.min, tzinfo=timezone.utc)
+
+    @staticmethod
+    def _to_utc(dt: datetime) -> datetime:
+        if dt.tzinfo is None:
+            return dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+
+    @staticmethod
+    def _instance_load_options():
+        return joinedload(ComplianceInstance.compliance_item).joinedload(ComplianceItem.company)
+
+    def _summary_scope_query(self, user_id: uuid.UUID, company_id: uuid.UUID | None):
+        accessible = accessible_company_ids(self.db, user_id)
+        if not accessible:
+            return None
+        q = (
+            self.db.query(ComplianceInstance)
+            .join(ComplianceItem, ComplianceItem.id == ComplianceInstance.compliance_item_id)
+            .filter(ComplianceItem.company_id.in_(accessible))
+        )
+        if company_id is not None:
+            q = q.filter(ComplianceItem.company_id == company_id)
+        return q
+
+    def _not_verified(self):
+        return ComplianceInstance.status != ComplianceInstanceStatus.verified
+
+    def _count_in_scope(
+        self,
+        user_id: uuid.UUID,
+        company_id: uuid.UUID | None,
+        *criteria,
+    ) -> int:
+        q = self._summary_scope_query(user_id, company_id)
+        if q is None:
+            return 0
+        return int(q.filter(*criteria).count())
+
+    def _urgent_instances(
+        self,
+        user_id: uuid.UUID,
+        company_id: uuid.UUID | None,
+        *,
+        today_start: datetime,
+        tomorrow_start: datetime,
+        week_end: datetime,
+    ) -> list[ComplianceInstance]:
+        accessible = accessible_company_ids(self.db, user_id)
+        if not accessible:
+            return []
+
+        q = (
+            self.db.query(ComplianceInstance)
+            .options(self._instance_load_options())
+            .join(ComplianceItem, ComplianceItem.id == ComplianceInstance.compliance_item_id)
+            .filter(ComplianceItem.company_id.in_(accessible))
+            .filter(ComplianceInstance.status != ComplianceInstanceStatus.verified)
+            .filter(
+                or_(
+                    ComplianceInstance.due_date < today_start,
+                    and_(
+                        ComplianceInstance.due_date >= today_start,
+                        ComplianceInstance.due_date < week_end,
+                    ),
+                )
+            )
+        )
+        if company_id is not None:
+            q = q.filter(ComplianceItem.company_id == company_id)
+
+        rows: list[ComplianceInstance] = q.limit(80).all()
+
+        def sort_key(inst: ComplianceInstance) -> tuple[int, datetime]:
+            due = self._to_utc(inst.due_date)
+            raw = inst.status
+            if raw == ComplianceInstanceStatus.verified:
+                return (9, due)
+            past = due < today_start
+            if past and raw in (
+                ComplianceInstanceStatus.pending,
+                ComplianceInstanceStatus.in_progress,
+                ComplianceInstanceStatus.overdue,
+            ):
+                return (0, due)
+            if past and raw == ComplianceInstanceStatus.submitted:
+                return (1, due)
+            if today_start <= due < tomorrow_start:
+                return (2, due)
+            return (3, due)
+
+        rows.sort(key=sort_key)
+        return rows[:40]
+
+    def _recent_activity(
+        self,
+        user_id: uuid.UUID,
+        company_id: uuid.UUID | None,
+        *,
+        limit: int = 20,
+    ) -> list[ActivityLog]:
+        accessible = accessible_company_ids(self.db, user_id)
+        if not accessible:
+            return []
+
+        ci_direct = aliased(ComplianceItem)
+        ci_via = aliased(ComplianceItem)
+
+        q = (
+            self.db.query(ActivityLog)
+            .options(
+                joinedload(ActivityLog.user),
+                joinedload(ActivityLog.compliance_item).joinedload(ComplianceItem.company),
+                joinedload(ActivityLog.compliance_instance)
+                .joinedload(ComplianceInstance.compliance_item)
+                .joinedload(ComplianceItem.company),
+            )
+            .outerjoin(ci_direct, ActivityLog.compliance_item_id == ci_direct.id)
+            .outerjoin(ComplianceInstance, ActivityLog.compliance_instance_id == ComplianceInstance.id)
+            .outerjoin(ci_via, ComplianceInstance.compliance_item_id == ci_via.id)
+            .filter(
+                or_(
+                    ci_direct.company_id.in_(accessible),
+                    ci_via.company_id.in_(accessible),
+                )
+            )
+        )
+        if company_id is not None:
+            q = q.filter(or_(ci_direct.company_id == company_id, ci_via.company_id == company_id))
+
+        return q.order_by(ActivityLog.created_at.desc()).limit(limit).all()
+
+    def get_summary(
+        self,
+        user_id: uuid.UUID,
+        *,
+        company_id: uuid.UUID | None = None,
+    ) -> DashboardSummaryResponse:
+        now = datetime.now(timezone.utc)
+        today_start = self._utc_day_start(now)
+        tomorrow_start = today_start + timedelta(days=1)
+        week_after_this_one = self._utc_start_of_iso_week(now) + timedelta(days=7)
+        upcoming_horizon_end = now + timedelta(days=30)
+
+        if self._summary_scope_query(user_id, company_id) is None:
+            return DashboardSummaryResponse(
+                overdue_count=0,
+                due_today_count=0,
+                due_this_week_count=0,
+                upcoming_count=0,
+                recent_instances=[],
+                urgent_instances=[],
+                recent_activity=[],
+            )
+
+        nv = self._not_verified()
+
+        overdue_count = self._count_in_scope(
+            user_id,
+            company_id,
+            ComplianceInstance.due_date < today_start,
+            ComplianceInstance.status.in_([
+                ComplianceInstanceStatus.pending,
+                ComplianceInstanceStatus.in_progress,
+                ComplianceInstanceStatus.overdue,
+            ]),
+        )
+        due_today_count = self._count_in_scope(
+            user_id,
+            company_id,
+            nv,
+            ComplianceInstance.due_date >= today_start,
+            ComplianceInstance.due_date < tomorrow_start,
+        )
+        due_this_week_count = self._count_in_scope(
+            user_id,
+            company_id,
+            nv,
+            ComplianceInstance.due_date >= tomorrow_start,
+            ComplianceInstance.due_date < week_after_this_one,
+        )
+        upcoming_count = self._count_in_scope(
+            user_id,
+            company_id,
+            nv,
+            ComplianceInstance.due_date >= week_after_this_one,
+            ComplianceInstance.due_date <= upcoming_horizon_end,
+        )
+
+        recent = (
+            self.db.query(ComplianceInstance)
+            .options(self._instance_load_options())
+            .join(ComplianceItem, ComplianceItem.id == ComplianceInstance.compliance_item_id)
+            .filter(ComplianceItem.company_id.in_(accessible_company_ids(self.db, user_id)))
+        )
+        if company_id is not None:
+            recent = recent.filter(ComplianceItem.company_id == company_id)
+        recent = recent.order_by(ComplianceInstance.updated_at.desc()).limit(10).all()
+
+        urgent_instances = self._urgent_instances(
+            user_id,
+            company_id,
+            today_start=today_start,
+            tomorrow_start=tomorrow_start,
+            week_end=week_after_this_one,
+        )
+        recent_activity = self._recent_activity(user_id, company_id)
+
+        return DashboardSummaryResponse(
+            overdue_count=overdue_count,
+            due_today_count=due_today_count,
+            due_this_week_count=due_this_week_count,
+            upcoming_count=upcoming_count,
+            recent_instances=recent,
+            urgent_instances=urgent_instances,
+            recent_activity=recent_activity,
+        )
+
+    def get_dashboard(self, *, company_id: uuid.UUID):
+        now = datetime.now(timezone.utc)
+        due_soon_end = now + timedelta(days=7)
+        upcoming_end = now + timedelta(days=30)
+
+        base = (
+            self.db.query(ComplianceInstance)
+            .options(joinedload(ComplianceInstance.compliance_item))
+            .join(ComplianceItem, ComplianceItem.id == ComplianceInstance.compliance_item_id)
+            .filter(ComplianceItem.company_id == company_id)
+        )
+
+        overdue = (
+            base.filter(
+                ComplianceInstance.due_date < now,
+                ComplianceInstance.status != ComplianceInstanceStatus.verified,
+            )
+            .order_by(ComplianceInstance.due_date.asc())
+            .limit(50)
+            .all()
+        )
+
+        due_soon = (
+            base.filter(
+                ComplianceInstance.due_date >= now,
+                ComplianceInstance.due_date <= due_soon_end,
+                ComplianceInstance.status != ComplianceInstanceStatus.verified,
+            )
+            .order_by(ComplianceInstance.due_date.asc())
+            .limit(50)
+            .all()
+        )
+
+        upcoming = (
+            base.filter(
+                ComplianceInstance.due_date > due_soon_end,
+                ComplianceInstance.due_date <= upcoming_end,
+                ComplianceInstance.status != ComplianceInstanceStatus.verified,
+            )
+            .order_by(ComplianceInstance.due_date.asc())
+            .limit(50)
+            .all()
+        )
+
+        return {
+            "now": now,
+            "overdue": overdue,
+            "due_soon": due_soon,
+            "upcoming": upcoming,
+        }

@@ -1,0 +1,53 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
+import { Navigate, Route, Routes } from "react-router-dom";
+
+import { AuthProvider } from "@/features/auth/AuthProvider";
+import { RequireAuth } from "@/features/auth/RequireAuth";
+import { LoginPage } from "@/features/auth/LoginPage";
+import { Layout } from "./Layout";
+import { DashboardPage } from "@/pages/Dashboard";
+import { CompaniesPage } from "@/pages/Companies";
+import { ComplianceItemsPage } from "@/pages/ComplianceItems";
+import { ComplianceInstancesPage } from "@/pages/ComplianceInstances";
+import { ComplianceInstanceDetailPage } from "@/features/compliance-instances/ComplianceInstanceDetailPage";
+import { ComplianceCalendarPage } from "@/pages/ComplianceCalendar";
+
+const queryClient = new QueryClient();
+
+export function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route
+            path="/"
+            element={
+              <RequireAuth>
+                <Navigate to="/dashboard" replace />
+              </RequireAuth>
+            }
+          />
+          <Route
+            element={
+              <RequireAuth>
+                <Layout />
+              </RequireAuth>
+            }
+          >
+            <Route path="/dashboard" element={<DashboardPage />} />
+            <Route path="/companies" element={<CompaniesPage />} />
+            <Route path="/compliance-items" element={<ComplianceItemsPage />} />
+            <Route path="/instances" element={<ComplianceInstancesPage />} />
+            <Route path="/instances/:instanceId" element={<ComplianceInstanceDetailPage />} />
+            <Route path="/calendar" element={<ComplianceCalendarPage />} />
+          </Route>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </AuthProvider>
+      <ReactQueryDevtools initialIsOpen={false} />
+    </QueryClientProvider>
+  );
+}
+

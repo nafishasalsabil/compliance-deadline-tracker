@@ -1,0 +1,193 @@
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+
+from fastapi import HTTPException, status
+from sqlalchemy import and_, or_
+from sqlalchemy.orm import Session, joinedload
+
+from app.models.activity_log import ActivityLog
+from app.models.compliance_instance import ComplianceInstance
+from app.models.compliance_item import ComplianceItem
+from app.models.enums import ComplianceInstanceStatus
+from app.schemas.compliance_instance import ComplianceInstanceStatusPatch
+from app.services.access import accessible_company_ids
+from app.services.recurrence_service import RecurrenceService
+
+
+class ComplianceInstanceService:
+    def __init__(self, db: Session):
+        self.db = db
+
+    def _base_query(self):
+        return self.db.query(ComplianceInstance).options(
+            joinedload(ComplianceInstance.compliance_item).joinedload(ComplianceItem.company),
+        )
+
+    def _append_activity(
+        self,
+        *,
+        actor_user_id: uuid.UUID,
+        instance: ComplianceInstance,
+        action: str,
+        metadata: dict[str, Any] | None,
+    ) -> None:
+        self.db.add(
+            ActivityLog(
+                compliance_instance_id=instance.id,
+                compliance_item_id=instance.compliance_item_id,
+                user_id=actor_user_id,
+                action=action,
+                metadata_json=metadata,
+            )
+        )
+
+    def _apply_status_filter(self, q, status_value: ComplianceInstanceStatus | None, *, today_start: datetime):
+        if status_value is None:
+            return q
+        if status_value == ComplianceInstanceStatus.overdue:
+            # Effective overdue is computed; tolerate legacy stored "overdue" too.
+            return q.filter(
+                or_(
+                    ComplianceInstance.status == ComplianceInstanceStatus.overdue,
+                    and_(
+                        ComplianceInstance.due_date < today_start,
+                        ComplianceInstance.status.in_(
+                            (ComplianceInstanceStatus.pending, ComplianceInstanceStatus.in_progress)
+                        ),
+                    ),
+                )
+            )
+        if status_value == ComplianceInstanceStatus.pending:
+            return q.filter(
+                ComplianceInstance.status == ComplianceInstanceStatus.pending,
+                ComplianceInstance.due_date >= today_start,
+            )
+        if status_value == ComplianceInstanceStatus.in_progress:
+            return q.filter(
+                ComplianceInstance.status == ComplianceInstanceStatus.in_progress,
+                ComplianceInstance.due_date >= today_start,
+            )
+        return q.filter(ComplianceInstance.status == status_value)
+
+    def list_for_user(
+        self,
+        user_id: uuid.UUID,
+        *,
+        company_id: uuid.UUID | None = None,
+        status: ComplianceInstanceStatus | None = None,
+        assigned_user_id: uuid.UUID | None = None,
+        due_before: datetime | None = None,
+        due_after: datetime | None = None,
+    ) -> list[ComplianceInstance]:
+        accessible = accessible_company_ids(self.db, user_id)
+        if not accessible:
+            return []
+        now = datetime.now(timezone.utc)
+        today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        q = (
+            self._base_query()
+            .join(ComplianceItem, ComplianceItem.id == ComplianceInstance.compliance_item_id)
+            .filter(ComplianceItem.company_id.in_(accessible))
+        )
+        if company_id is not None:
+            q = q.filter(ComplianceItem.company_id == company_id)
+        if assigned_user_id is not None:
+            q = q.filter(ComplianceItem.assigned_user_id == assigned_user_id)
+        if due_before is not None:
+            q = q.filter(ComplianceInstance.due_date <= due_before)
+        if due_after is not None:
+            q = q.filter(ComplianceInstance.due_date >= due_after)
+        q = self._apply_status_filter(q, status, today_start=today_start)
+        return q.order_by(ComplianceInstance.due_date.asc()).all()
+
+    def get_by_id(self, instance_id: uuid.UUID) -> ComplianceInstance | None:
+        return self._base_query().filter(ComplianceInstance.id == instance_id).first()
+
+    def patch_status(
+        self,
+        instance: ComplianceInstance,
+        *,
+        actor_user_id: uuid.UUID,
+        payload: ComplianceInstanceStatusPatch,
+    ) -> ComplianceInstance:
+        data = payload.model_dump(exclude_unset=True)
+        if not data:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No fields to update")
+
+        old_status = instance.status
+        if "notes" in data:
+            instance.notes = data["notes"]
+
+        new_status = data.get("status")
+        if new_status is not None and new_status != instance.status:
+            self._apply_status_transition(instance, new_status)
+            self._append_activity(
+                actor_user_id=actor_user_id,
+                instance=instance,
+                action="compliance_instance.status_changed",
+                metadata={
+                    "from": old_status.value,
+                    "to": new_status.value,
+                },
+            )
+
+        self.db.commit()
+        self.db.refresh(instance)
+
+        item = instance.compliance_item
+        if (
+            item is not None
+            and new_status is not None
+            and new_status != old_status
+            and new_status in (ComplianceInstanceStatus.submitted, ComplianceInstanceStatus.verified)
+        ):
+            RecurrenceService(self.db).ensure_next_instance_after_completion(
+                item=item,
+                completed_instance=instance,
+            )
+
+        if item is None:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Compliance item not loaded for instance",
+            )
+        reloaded = self.get_by_id(instance.id)
+        if reloaded is None:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Failed to reload compliance instance",
+            )
+        return reloaded
+
+    def _apply_status_transition(self, instance: ComplianceInstance, next_status: ComplianceInstanceStatus) -> None:
+        allowed: dict[ComplianceInstanceStatus, set[ComplianceInstanceStatus]] = {
+            ComplianceInstanceStatus.pending: {
+                ComplianceInstanceStatus.in_progress,
+                ComplianceInstanceStatus.submitted,
+                ComplianceInstanceStatus.overdue,
+            },
+            ComplianceInstanceStatus.in_progress: {ComplianceInstanceStatus.submitted, ComplianceInstanceStatus.overdue},
+            ComplianceInstanceStatus.submitted: {
+                ComplianceInstanceStatus.verified,
+                ComplianceInstanceStatus.in_progress,
+                ComplianceInstanceStatus.overdue,
+            },
+            ComplianceInstanceStatus.verified: set(),
+            ComplianceInstanceStatus.overdue: {
+                ComplianceInstanceStatus.in_progress,
+                ComplianceInstanceStatus.submitted,
+                ComplianceInstanceStatus.verified,
+            },
+        }
+        if next_status not in allowed.get(instance.status, set()):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid status transition")
+
+        now = datetime.now(timezone.utc)
+        instance.status = next_status
+        if next_status == ComplianceInstanceStatus.submitted:
+            instance.submitted_at = now
+        if next_status == ComplianceInstanceStatus.verified:
+            instance.verified_at = now
