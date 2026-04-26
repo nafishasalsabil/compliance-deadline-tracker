@@ -44,6 +44,8 @@ class DashboardService:
         accessible = accessible_company_ids(self.db, user_id)
         if not accessible:
             return None
+        if company_id is not None and company_id not in accessible:
+            return None
         q = (
             self.db.query(ComplianceInstance)
             .join(ComplianceItem, ComplianceItem.id == ComplianceInstance.compliance_item_id)

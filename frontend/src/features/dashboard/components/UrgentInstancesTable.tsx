@@ -77,8 +77,8 @@ export function UrgentInstancesTable({ rows }: { rows: DashboardRecentInstance[]
                       </span>
                     </TD>
                     <TD>
-                      <div className="font-medium text-neutral-900">{r.compliance_item.title}</div>
-                      <div className="mt-0.5 text-xs text-neutral-500">
+                      <div className="font-bold text-neutral-900">{r.compliance_item.title}</div>
+                      <div className="mt-1 text-xs text-slate-500">
                         {r.compliance_item.company?.name ??
                           (r.compliance_item.company_id ? `${r.compliance_item.company_id.slice(0, 8)}…` : "—")}
                       </div>

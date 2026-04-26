@@ -44,7 +44,7 @@ export function TH({
   return (
     <th
       className={cn(
-        "whitespace-nowrap px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-neutral-500",
+        "whitespace-nowrap px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-neutral-500",
         align === "right" ? "text-right" : align === "center" ? "text-center" : "text-left",
         className,
       )}
@@ -66,7 +66,7 @@ export function TD({
   return (
     <td
       className={cn(
-        "px-3 py-2.5 align-middle text-neutral-800",
+        "px-4 py-3.5 align-middle text-neutral-800",
         align === "right" ? "text-right" : align === "center" ? "text-center" : "text-left",
         className,
       )}

@@ -16,6 +16,7 @@ from app.db.session import get_db
 class CurrentUser:
     id: uuid.UUID
     email: str | None
+    is_platform_admin: bool
 
 
 def _bearer_token(authorization: str | None) -> str:
@@ -29,6 +30,7 @@ def _bearer_token(authorization: str | None) -> str:
 
 def get_current_user(
     authorization: Annotated[str | None, Header()] = None,
+    db: Annotated[Session, Depends(get_db)] = None,  # type: ignore[assignment]
 ) -> CurrentUser:
     token = _bearer_token(authorization)
     try:
@@ -49,34 +51,38 @@ def get_current_user(
     if email is not None and not isinstance(email, str):
         email = None
 
-    return CurrentUser(id=user_uuid, email=email)
+    # Ensure a corresponding DB user exists and load platform role.
+    from app.services.user_service import UserService
+
+    u = UserService(db).ensure_user(user_uuid, email)
+    return CurrentUser(id=user_uuid, email=email, is_platform_admin=bool(u.is_platform_admin))
 
 
 def ensure_company_access(db: Session, user: CurrentUser, company_id: uuid.UUID) -> None:
     """
     Raises if the user cannot access `company_id`.
 
-    MVP rule (no memberships table):
-    - company creator, OR
-    - assigned on at least one compliance item in the company
+    Membership rule:
+    - user must have a row in company_memberships for the company_id
     """
     from app.models.company import Company
-    from app.models.compliance_item import ComplianceItem
+    from app.models.company_membership import CompanyMembership
 
     company = db.get(Company, company_id)
     if company is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found")
 
-    if company.created_by_user_id == user.id:
+    if user.is_platform_admin:
         return
 
-    assigned = (
-        db.query(ComplianceItem.id)
-        .filter(ComplianceItem.company_id == company_id, ComplianceItem.assigned_user_id == user.id)
+    membership = (
+        db.query(CompanyMembership.id)
+        .filter(CompanyMembership.company_id == company_id, CompanyMembership.user_id == user.id)
         .first()
     )
-    if assigned is None:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not allowed for this company")
+    if membership is None:
+        # Prefer 404 to avoid leaking whether a company exists to other tenants.
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found")
 
 
 def require_company_access(
@@ -85,4 +91,39 @@ def require_company_access(
     db: Annotated[Session, Depends(get_db)] = None,  # type: ignore[assignment]
 ) -> CurrentUser:
     ensure_company_access(db, user, company_id)
+    return user
+
+
+def ensure_company_admin(db: Session, user: CurrentUser, company_id: uuid.UUID) -> None:
+    """Admin-only actions within a company (platform admins bypass)."""
+    ensure_company_access(db, user, company_id)
+    if user.is_platform_admin:
+        return
+
+    from app.models.company_membership import CompanyMembership
+
+    membership = (
+        db.query(CompanyMembership.role)
+        .filter(CompanyMembership.company_id == company_id, CompanyMembership.user_id == user.id)
+        .first()
+    )
+    role = membership[0] if membership else None
+    if role != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not allowed to manage members")
+
+
+def require_company_admin(
+    company_id: Annotated[uuid.UUID, Path()],
+    user: Annotated[CurrentUser, Depends(get_current_user)] = None,  # type: ignore[assignment]
+    db: Annotated[Session, Depends(get_db)] = None,  # type: ignore[assignment]
+) -> CurrentUser:
+    ensure_company_admin(db, user, company_id)
+    return user
+
+
+def require_platform_admin(
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> CurrentUser:
+    if not user.is_platform_admin:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Platform administrator access required")
     return user

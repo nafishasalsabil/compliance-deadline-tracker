@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { ChevronRight } from "lucide-react";
 
 import type { DashboardRecentInstance } from "@/services/dashboard";
 import { StatusBadge } from "@/features/compliance-instances/components/StatusBadge";
@@ -31,14 +32,14 @@ export function RecentInstancesTable({ rows }: { rows: DashboardRecentInstance[]
             />
           </div>
         ) : (
-          <TableWrap className="mx-4 rounded-lg border-neutral-200 shadow-none sm:mx-4">
+          <TableWrap className="mx-4 rounded-xl border-neutral-200 shadow-none sm:mx-4">
             <THead>
               <tr>
                 <TH className="pl-4">Item</TH>
                 <TH>Due</TH>
                 <TH>Status</TH>
                 <TH align="right" className="pr-4">
-                  {/* action */}
+                  <span className="sr-only">Actions</span>
                 </TH>
               </tr>
             </THead>
@@ -46,8 +47,8 @@ export function RecentInstancesTable({ rows }: { rows: DashboardRecentInstance[]
               {rows.map((r) => (
                 <TR key={r.id}>
                   <TD className="pl-4">
-                    <div className="font-medium text-neutral-900">{r.compliance_item.title}</div>
-                    <div className="mt-0.5 text-xs capitalize text-neutral-500">{r.compliance_item.frequency}</div>
+                    <div className="font-bold text-neutral-900">{r.compliance_item.title}</div>
+                    <div className="mt-1 text-xs capitalize text-slate-500">{r.compliance_item.frequency}</div>
                   </TD>
                   <TD className="whitespace-nowrap text-neutral-600 tabular-nums">{formatDue(r.due_date)}</TD>
                   <TD className="align-middle">
@@ -69,7 +70,10 @@ export function RecentInstancesTable({ rows }: { rows: DashboardRecentInstance[]
       {rows.length > 0 ? (
         <CardFooter className="justify-end border-t border-neutral-100 px-4 py-3">
           <Button size="sm" variant="ghost" className="text-neutral-700" asChild>
-            <Link to="/instances">View all instances</Link>
+            <Link to="/instances">
+              View all instances
+              <ChevronRight className="size-4" />
+            </Link>
           </Button>
         </CardFooter>
       ) : null}

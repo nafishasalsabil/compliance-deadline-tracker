@@ -13,6 +13,7 @@ function formatCreatedAt(iso: string): string {
 export function CompaniesTable({
   companies,
   activeCompanyId,
+  canManageCompanies,
   onSetActive,
   onEdit,
   onDelete,
@@ -20,6 +21,7 @@ export function CompaniesTable({
 }: {
   companies: Company[];
   activeCompanyId: string | null;
+  canManageCompanies: boolean;
   onSetActive: (companyId: string) => void;
   onEdit: (company: Company) => void;
   onDelete: (company: Company) => void;
@@ -63,15 +65,19 @@ export function CompaniesTable({
                     <TD className="whitespace-nowrap text-slate-600">{formatCreatedAt(c.created_at)}</TD>
                     <TD align="right">
                       <div className="flex flex-wrap justify-end gap-2">
-                        <Button variant="outline" size="sm" disabled={isBusy} onClick={() => onSetActive(c.id)}>
-                          Set active
-                        </Button>
-                        <Button variant="outline" size="sm" disabled={isBusy} onClick={() => onEdit(c)}>
-                          Edit
-                        </Button>
-                        <Button variant="destructive" size="sm" disabled={isBusy} onClick={() => onDelete(c)}>
-                          Delete
-                        </Button>
+                        {canManageCompanies ? (
+                          <>
+                            <Button variant="outline" size="sm" disabled={isBusy} onClick={() => onSetActive(c.id)}>
+                              Set active
+                            </Button>
+                            <Button variant="outline" size="sm" disabled={isBusy} onClick={() => onEdit(c)}>
+                              Edit
+                            </Button>
+                            <Button variant="destructive" size="sm" disabled={isBusy} onClick={() => onDelete(c)}>
+                              Delete
+                            </Button>
+                          </>
+                        ) : null}
                       </div>
                     </TD>
                   </TR>

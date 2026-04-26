@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useSearchParams } from "react-router-dom";
 
 import type { Company } from "@/features/companies/types";
 import { getActiveCompanyId, setActiveCompanyId } from "@/features/companies/activeCompany";
@@ -8,15 +8,29 @@ import type { ComplianceInstance, ComplianceStatus } from "./types";
 import { InstanceDetailDrawer } from "./components/InstanceDetailDrawer";
 import { companiesService } from "@/services/companies";
 import { complianceInstancesService } from "@/services/complianceInstances";
+import { dashboardService } from "@/services/dashboard";
 import { toApiError } from "@/services/http";
 import { PageHeader, PageShell } from "@/shared/layout/PageShell";
 import { Button } from "@/shared/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card";
+import { EmptyState } from "@/shared/ui/empty-state";
 import { PageBanner } from "@/shared/ui/page-banner";
 import { InstancesFiltersBar } from "./components/InstancesFiltersBar";
 import { InstancesTable } from "./components/InstancesTable";
+import { dateKeyLocal, parseDueKey } from "@/features/dashboard/dashboardBounds";
+
+const STATUS_PARAMS: (ComplianceStatus | "all")[] = [
+  "all",
+  "pending",
+  "in_progress",
+  "submitted",
+  "verified",
+  "overdue",
+];
 
 export function ComplianceInstancesPage() {
+  const queryClient = useQueryClient();
+  const [searchParams] = useSearchParams();
   const [companyScope, setCompanyScope] = useState<string | "all">(() => getActiveCompanyId() ?? "all");
   const [status, setStatus] = useState<ComplianceStatus | "all">("all");
   const [busyInstanceId, setBusyInstanceId] = useState<string | null>(null);
@@ -30,6 +44,23 @@ export function ComplianceInstancesPage() {
     queryFn: () => companiesService.list(),
   });
   const companies = companiesQuery.data ?? [];
+
+  const spKey = searchParams.toString();
+  useEffect(() => {
+    if (!companies.length) return;
+    const st = searchParams.get("status");
+    if (st && STATUS_PARAMS.includes(st as ComplianceStatus | "all")) {
+      setStatus(st as ComplianceStatus | "all");
+    }
+    const cid = searchParams.get("company_id");
+    if (cid && companies.some((c) => c.id === cid)) {
+      setCompanyScope(cid);
+      setActiveCompanyId(cid);
+    }
+    if (searchParams.get("due") === "today") {
+      setStatus("all");
+    }
+  }, [spKey, companies, searchParams]);
 
   useEffect(() => {
     if (!companies.length) return;
@@ -55,6 +86,16 @@ export function ComplianceInstancesPage() {
     enabled: !companiesQuery.isLoading && companies.length > 0,
   });
 
+  const dueFocus = searchParams.get("due");
+  const visibleRows = useMemo(() => {
+    const rows = instancesQuery.data ?? [];
+    if (dueFocus === "today") {
+      const tk = dateKeyLocal(new Date());
+      return rows.filter((r) => parseDueKey(r.due_date) === tk);
+    }
+    return rows;
+  }, [instancesQuery.data, dueFocus]);
+
   const patchMutation = useMutation({
     mutationFn: async (args: { instanceId: string; status: ComplianceStatus }) =>
       complianceInstancesService.patchStatus(args.instanceId, { status: args.status }),
@@ -67,6 +108,23 @@ export function ComplianceInstancesPage() {
     onSettled: async () => {
       setBusyInstanceId(null);
       await instancesQuery.refetch();
+    },
+  });
+
+  const generateInstancesMutation = useMutation({
+    mutationFn: async () => {
+      if (!listCompanyId) throw new Error("Select a company");
+      return dashboardService.generateInstances(listCompanyId);
+    },
+    onMutate: () => setActionError(null),
+    onError: (e) => setActionError(toApiError(e).message),
+    onSuccess: async () => {
+      await instancesQuery.refetch();
+      void queryClient.invalidateQueries({ queryKey: ["instances"] });
+      if (listCompanyId) {
+        void queryClient.invalidateQueries({ queryKey: ["onboarding-instances-count", listCompanyId] });
+        void queryClient.invalidateQueries({ queryKey: ["dashboard-summary", listCompanyId] });
+      }
     },
   });
 
@@ -138,23 +196,66 @@ export function ComplianceInstancesPage() {
         </Card>
       )}
 
-      {showInstancesBlock && !instancesQuery.isLoading && !instancesQuery.isError && instancesQuery.data?.length === 0 && (
+      {showInstancesBlock &&
+        !instancesQuery.isLoading &&
+        !instancesQuery.isError &&
+        (instancesQuery.data?.length ?? 0) === 0 && (
         <Card>
-          <CardHeader>
-            <CardTitle>No instances in view</CardTitle>
-            <CardDescription>Try another company or status, or add compliance items to create deadlines.</CardDescription>
-          </CardHeader>
-          <CardContent className="pt-0">
-            <Button variant="outline" asChild>
-              <Link to="/compliance-items">Go to compliance items</Link>
-            </Button>
+          <CardContent className="py-6 sm:py-8">
+            <EmptyState
+              title={listCompanyId ? "No instances in this view" : "No instances yet"}
+              description={
+                listCompanyId
+                  ? "Create templates, generate dated instances from them, or widen filters to see more rows."
+                  : "Pick a company above, add compliance templates, then generate instances so deadlines appear here."
+              }
+              actions={
+                <>
+                  <Button asChild size="sm">
+                    <Link to="/compliance-items">Manage templates</Link>
+                  </Button>
+                  {listCompanyId ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="border-neutral-200"
+                      disabled={generateInstancesMutation.isPending}
+                      onClick={() => generateInstancesMutation.mutate()}
+                    >
+                      {generateInstancesMutation.isPending ? "Generating…" : "Generate instances"}
+                    </Button>
+                  ) : null}
+                  <Button asChild size="sm" variant="outline" className="border-neutral-200">
+                    <Link to="/organization">Invite team</Link>
+                  </Button>
+                </>
+              }
+            />
           </CardContent>
         </Card>
       )}
 
-      {showInstancesBlock && !instancesQuery.isLoading && !instancesQuery.isError && (instancesQuery.data?.length ?? 0) > 0 && (
+      {showInstancesBlock &&
+        !instancesQuery.isLoading &&
+        !instancesQuery.isError &&
+        (instancesQuery.data?.length ?? 0) > 0 &&
+        visibleRows.length === 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>No instances match this view</CardTitle>
+            <CardDescription>
+              {dueFocus === "today"
+                ? "Nothing due today with the current filters."
+                : "Try adjusting filters."}
+            </CardDescription>
+          </CardHeader>
+        </Card>
+      )}
+
+      {showInstancesBlock && !instancesQuery.isLoading && !instancesQuery.isError && visibleRows.length > 0 && (
         <InstancesTable
-          rows={instancesQuery.data!}
+          rows={visibleRows}
           companies={companies as Company[]}
           busyInstanceId={busyInstanceId}
           onPatchStatus={async (instanceId, nextStatus) => {

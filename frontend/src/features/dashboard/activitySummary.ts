@@ -57,35 +57,24 @@ function summarizeItemChanges(changes: Record<string, unknown> | undefined | nul
   return `${parts.join(" · ")}${extra}`;
 }
 
-function summarizeUnknownMetadata(meta: Record<string, unknown>): string | null {
-  if (!meta || Object.keys(meta).length === 0) return null;
-  const entries = Object.entries(meta).filter(([, v]) => v !== undefined && v !== null);
-  if (entries.length === 0) return null;
-  const primitives = entries.filter(
-    ([, v]) => typeof v === "string" || typeof v === "number" || typeof v === "boolean",
-  );
-  if (primitives.length >= 1 && primitives.length === entries.length) {
-    return primitives
-      .slice(0, 3)
-      .map(([k, v]) => `${FIELD_LABEL[k] ?? k}: ${typeof v === "string" ? truncate(v, 40) : String(v)}`)
-      .join(" · ");
-  }
-  if (primitives.length > 0) {
-    return primitives
-      .slice(0, 2)
-      .map(([k, v]) => `${FIELD_LABEL[k] ?? k}: ${typeof v === "string" ? truncate(v, 36) : String(v)}`)
-      .join(" · ");
-  }
-  return `${entries.length} detail field${entries.length > 1 ? "s" : ""} recorded.`;
-}
-
 export type ActivityPresentationKind = "instance" | "document" | "template" | "other";
+
+export type ActivityFeedAccent = "upload" | "status" | "create" | "neutral";
 
 export type ActivityPresentation = {
   kind: ActivityPresentationKind;
+  accent: ActivityFeedAccent;
   title: string;
   detail: string | null;
 };
+
+/** Primary item label for feed (template title, file name, etc.). */
+export function activityItemName(row: DashboardActivityLog): string | null {
+  const meta = row.metadata_json ?? {};
+  if (typeof meta.title === "string" && meta.title.trim()) return meta.title.trim();
+  if (typeof meta.file_name === "string" && meta.file_name.trim()) return meta.file_name.trim();
+  return null;
+}
 
 export function presentActivity(row: DashboardActivityLog): ActivityPresentation {
   const meta = row.metadata_json ?? {};
@@ -96,18 +85,18 @@ export function presentActivity(row: DashboardActivityLog): ActivityPresentation
       const to = statusLabel(meta.to);
       return {
         kind: "instance",
-        title: "Instance status updated",
-        detail: `Workflow: ${from} → ${to}.`,
+        accent: "status",
+        title: "Status changed",
+        detail: `${from} → ${to}.`,
       };
     }
     case "document.created": {
       const name = typeof meta.file_name === "string" ? meta.file_name : null;
       return {
         kind: "document",
-        title: "Evidence attached",
-        detail: name
-          ? `File “${truncate(name, 80)}” linked to this deadline.`
-          : "A document was linked to this compliance instance.",
+        accent: "upload",
+        title: "Document uploaded",
+        detail: name ? `“${truncate(name, 80)}”` : "Attached to this deadline.",
       };
     }
     case "compliance_item.created": {
@@ -116,6 +105,7 @@ export function presentActivity(row: DashboardActivityLog): ActivityPresentation
       const bits = [title, freq].filter(Boolean);
       return {
         kind: "template",
+        accent: "create",
         title: "Template created",
         detail: bits.length ? bits.join(" · ") : "A new compliance item template was added.",
       };
@@ -125,6 +115,7 @@ export function presentActivity(row: DashboardActivityLog): ActivityPresentation
       const summary = summarizeItemChanges(changes);
       return {
         kind: "template",
+        accent: "neutral",
         title: "Template updated",
         detail: summary ?? "Saved changes to the compliance item.",
       };
@@ -132,8 +123,9 @@ export function presentActivity(row: DashboardActivityLog): ActivityPresentation
     default:
       return {
         kind: "other",
+        accent: "neutral",
         title: humanizeAction(row.action),
-        detail: summarizeUnknownMetadata(meta as Record<string, unknown>),
+        detail: null,
       };
   }
 }

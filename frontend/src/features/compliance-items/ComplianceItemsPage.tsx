@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { Company } from "@/features/companies/types";
 import { getActiveCompanyId, setActiveCompanyId } from "@/features/companies/activeCompany";
@@ -19,6 +19,7 @@ import { ComplianceItemFormPanel } from "./components/ComplianceItemFormPanel";
 import { ComplianceItemsTable } from "./components/ComplianceItemsTable";
 
 export function ComplianceItemsPage() {
+  const queryClient = useQueryClient();
   const [companyId, setCompanyId] = useState<string | null>(getActiveCompanyId());
   const [activeFilter, setActiveFilter] = useState<"active" | "inactive" | "all">("active");
   const [panelOpen, setPanelOpen] = useState(false);
@@ -49,6 +50,9 @@ export function ComplianceItemsPage() {
     mutationFn: async (input: CreateComplianceItemInput) => complianceItemsService.create(input),
     onSuccess: async () => {
       await itemsQuery.refetch();
+      if (resolvedCompanyId) {
+        void queryClient.invalidateQueries({ queryKey: ["onboarding-templates", resolvedCompanyId] });
+      }
       setPanelOpen(false);
       setEditing(null);
     },
@@ -59,6 +63,9 @@ export function ComplianceItemsPage() {
       complianceItemsService.update(args.itemId, args.input),
     onSuccess: async () => {
       await itemsQuery.refetch();
+      if (resolvedCompanyId) {
+        void queryClient.invalidateQueries({ queryKey: ["onboarding-templates", resolvedCompanyId] });
+      }
       setPanelOpen(false);
       setEditing(null);
     },
@@ -70,6 +77,9 @@ export function ComplianceItemsPage() {
     onSettled: async () => {
       setBusyItemId(null);
       await itemsQuery.refetch();
+      if (resolvedCompanyId) {
+        void queryClient.invalidateQueries({ queryKey: ["onboarding-templates", resolvedCompanyId] });
+      }
     },
   });
 
@@ -208,6 +218,10 @@ export function ComplianceItemsPage() {
         <ComplianceItemsTable
           items={itemsQuery.data}
           busyItemId={busyItemId}
+          onCreateTemplate={() => {
+            setEditing(null);
+            setPanelOpen(true);
+          }}
           onEdit={(it) => {
             setEditing(it);
             setPanelOpen(true);

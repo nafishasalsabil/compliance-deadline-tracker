@@ -12,6 +12,9 @@ import { ComplianceItemsPage } from "@/pages/ComplianceItems";
 import { ComplianceInstancesPage } from "@/pages/ComplianceInstances";
 import { ComplianceInstanceDetailPage } from "@/features/compliance-instances/ComplianceInstanceDetailPage";
 import { ComplianceCalendarPage } from "@/pages/ComplianceCalendar";
+import { RequireOrgAdmin, RequirePlatformAdmin } from "@/features/auth/RequireRole";
+import { OrganizationSettingsPage } from "@/pages/OrganizationSettings";
+import { ProfilePage } from "@/pages/Profile";
 
 const queryClient = new QueryClient();
 
@@ -37,11 +40,27 @@ export function App() {
             }
           >
             <Route path="/dashboard" element={<DashboardPage />} />
-            <Route path="/companies" element={<CompaniesPage />} />
+            <Route
+              path="/companies"
+              element={
+                <RequirePlatformAdmin>
+                  <CompaniesPage />
+                </RequirePlatformAdmin>
+              }
+            />
+            <Route
+              path="/organization"
+              element={
+                <RequireOrgAdmin>
+                  <OrganizationSettingsPage />
+                </RequireOrgAdmin>
+              }
+            />
             <Route path="/compliance-items" element={<ComplianceItemsPage />} />
             <Route path="/instances" element={<ComplianceInstancesPage />} />
             <Route path="/instances/:instanceId" element={<ComplianceInstanceDetailPage />} />
             <Route path="/calendar" element={<ComplianceCalendarPage />} />
+            <Route path="/profile" element={<ProfilePage />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

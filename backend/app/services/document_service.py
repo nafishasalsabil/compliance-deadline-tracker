@@ -31,7 +31,8 @@ class DocumentService:
     def _ensure_instance_access(self, user_id: uuid.UUID, instance: ComplianceInstance) -> None:
         company_id = instance.compliance_item.company_id
         if company_id not in accessible_company_ids(self.db, user_id):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not allowed for this instance")
+            # Prefer 404 to avoid leaking cross-company data.
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Compliance instance not found")
 
     def list_by_instance(self, *, user_id: uuid.UUID, compliance_instance_id: uuid.UUID) -> list[Document]:
         instance = self._instance_for_access(compliance_instance_id)

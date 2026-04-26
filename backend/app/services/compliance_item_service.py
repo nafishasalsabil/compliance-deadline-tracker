@@ -51,6 +51,8 @@ class ComplianceItemService:
         accessible = accessible_company_ids(self.db, user_id)
         if not accessible:
             return []
+        if company_id is not None and company_id not in accessible:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found")
         q = self._base_query().filter(ComplianceItem.company_id.in_(accessible))
         if company_id is not None:
             q = q.filter(ComplianceItem.company_id == company_id)

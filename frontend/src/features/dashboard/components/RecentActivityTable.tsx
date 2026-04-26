@@ -7,8 +7,8 @@ export function RecentActivityTable({ rows }: { rows: DashboardActivityLog[] }) 
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Activity</CardTitle>
-        <CardDescription>Latest updates across instances and templates for this company.</CardDescription>
+        <CardTitle>Recent activity</CardTitle>
+        <CardDescription>A curated timeline of uploads, status changes, and template updates.</CardDescription>
       </CardHeader>
       <CardContent className="pt-0">
         {rows.length === 0 ? (
@@ -17,7 +17,7 @@ export function RecentActivityTable({ rows }: { rows: DashboardActivityLog[] }) 
             description="Status changes, documents, and template edits will appear here as your team works through deadlines."
           />
         ) : (
-          <div className="rounded-xl border border-neutral-200 bg-neutral-50/40 px-4 py-4">
+          <div className="rounded-xl border border-neutral-200 bg-white px-3 py-4 sm:px-4">
             <ActivityFeed rows={rows} />
           </div>
         )}

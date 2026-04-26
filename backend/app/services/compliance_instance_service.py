@@ -85,6 +85,8 @@ class ComplianceInstanceService:
         accessible = accessible_company_ids(self.db, user_id)
         if not accessible:
             return []
+        if company_id is not None and company_id not in accessible:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found")
         now = datetime.now(timezone.utc)
         today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
         q = (

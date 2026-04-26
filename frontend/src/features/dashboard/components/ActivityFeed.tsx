@@ -1,7 +1,7 @@
 import type { DashboardActivityLog } from "@/services/dashboard";
-import { presentActivity, type ActivityPresentationKind } from "@/features/dashboard/activitySummary";
+import { activityItemName, presentActivity, type ActivityFeedAccent } from "@/features/dashboard/activitySummary";
 import { cn } from "@/lib/utils";
-import { ClipboardList, FileText, Layers, MoreHorizontal } from "lucide-react";
+import { CheckCircle2, FileUp, Plus, RefreshCcw } from "lucide-react";
 
 function formatWhen(iso: string): { primary: string; title: string } {
   const d = new Date(iso);
@@ -26,34 +26,33 @@ function actorLabel(row: DashboardActivityLog): string | null {
   return null;
 }
 
-function KindIcon({ kind }: { kind: ActivityPresentationKind }) {
-  const wrap = "flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-600";
-  switch (kind) {
-    case "instance":
-      return (
-        <span className={wrap} aria-hidden>
-          <ClipboardList className="size-4" strokeWidth={1.75} />
-        </span>
-      );
-    case "document":
-      return (
-        <span className={wrap} aria-hidden>
-          <FileText className="size-4" strokeWidth={1.75} />
-        </span>
-      );
-    case "template":
-      return (
-        <span className={wrap} aria-hidden>
-          <Layers className="size-4" strokeWidth={1.75} />
-        </span>
-      );
-    default:
-      return (
-        <span className={wrap} aria-hidden>
-          <MoreHorizontal className="size-4" strokeWidth={1.75} />
-        </span>
-      );
-  }
+function FeedIcon({ accent }: { accent: ActivityFeedAccent }) {
+  const base =
+    "flex size-8 shrink-0 items-center justify-center rounded-full border shadow-sm ring-1 ring-black/[0.03]";
+
+  const tone =
+    accent === "upload"
+      ? "border-sky-100 bg-sky-50 text-sky-700"
+      : accent === "status"
+        ? "border-emerald-100 bg-emerald-50 text-emerald-700"
+        : accent === "create"
+          ? "border-neutral-200 bg-neutral-50 text-neutral-700"
+          : "border-neutral-200 bg-white text-neutral-600";
+
+  const Icon =
+    accent === "upload"
+      ? FileUp
+      : accent === "status"
+        ? RefreshCcw
+        : accent === "create"
+          ? Plus
+          : CheckCircle2;
+
+  return (
+    <span className={cn(base, tone)} aria-hidden>
+      <Icon className="size-4" strokeWidth={1.75} />
+    </span>
+  );
 }
 
 export function ActivityFeed({ rows }: { rows: DashboardActivityLog[] }) {
@@ -61,6 +60,7 @@ export function ActivityFeed({ rows }: { rows: DashboardActivityLog[] }) {
     <ul className="relative">
       {rows.map((row, index) => {
         const pres = presentActivity(row);
+        const item = activityItemName(row);
         const when = formatWhen(row.created_at);
         const actor = actorLabel(row);
         const isLast = index === rows.length - 1;
@@ -68,7 +68,7 @@ export function ActivityFeed({ rows }: { rows: DashboardActivityLog[] }) {
         return (
           <li key={row.id} className="relative flex gap-3">
             <div className="flex flex-col items-center">
-              <KindIcon kind={pres.kind} />
+              <FeedIcon accent={pres.accent} />
               {!isLast ? <span className="mt-2 w-px flex-1 min-h-[1.25rem] bg-neutral-200" aria-hidden /> : null}
             </div>
             <div className={cn("min-w-0 flex-1 pb-5", isLast && "pb-0")}>
@@ -78,6 +78,9 @@ export function ActivityFeed({ rows }: { rows: DashboardActivityLog[] }) {
                   {when.primary}
                 </time>
               </div>
+              {item ? (
+                <p className="mt-1 text-xs font-medium leading-snug text-neutral-800">{item}</p>
+              ) : null}
               {pres.detail ? (
                 <p className="mt-1 text-sm leading-relaxed text-neutral-600">{pres.detail}</p>
               ) : null}

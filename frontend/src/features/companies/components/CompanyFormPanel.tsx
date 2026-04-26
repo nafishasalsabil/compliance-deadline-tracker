@@ -10,6 +10,7 @@ export function CompanyFormPanel({
   company,
   busy,
   error,
+  showAdminEmail,
   onSubmit,
   onCancel,
 }: {
@@ -17,11 +18,13 @@ export function CompanyFormPanel({
   company?: Company | null;
   busy: boolean;
   error: string | null;
-  onSubmit: (input: { name: string }) => void | Promise<void>;
+  showAdminEmail?: boolean;
+  onSubmit: (input: { name: string; admin_email?: string }) => void | Promise<void>;
   onCancel?: () => void;
 }) {
   const initialName = useMemo(() => (mode === "edit" ? company?.name ?? "" : ""), [mode, company?.name]);
   const [name, setName] = useState(initialName);
+  const [adminEmail, setAdminEmail] = useState("");
 
   useEffect(() => {
     setName(initialName);
@@ -54,10 +57,35 @@ export function CompanyFormPanel({
           />
         </div>
 
+        {mode === "create" && showAdminEmail ? (
+          <div className="space-y-1.5">
+            <label className={fieldLabel} htmlFor="company-admin-email">
+              Initial company admin email (optional)
+            </label>
+            <input
+              id="company-admin-email"
+              className={fieldInput}
+              value={adminEmail}
+              onChange={(e) => setAdminEmail(e.target.value)}
+              placeholder="admin@company.com"
+              autoComplete="email"
+            />
+          </div>
+        ) : null}
+
         {error && <div className="text-sm font-medium text-red-600">{error}</div>}
 
         <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
-          <Button disabled={busy || !name.trim()} onClick={() => onSubmit({ name: name.trim() })}>
+          <Button
+            disabled={busy || !name.trim()}
+            onClick={() => {
+              const input: { name: string; admin_email?: string } = { name: name.trim() };
+              if (mode === "create" && showAdminEmail && adminEmail.trim()) {
+                input.admin_email = adminEmail.trim();
+              }
+              onSubmit(input);
+            }}
+          >
             {mode === "create" ? (busy ? "Creating…" : "Create company") : busy ? "Saving…" : "Save changes"}
           </Button>
           {onCancel && (

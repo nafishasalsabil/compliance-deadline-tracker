@@ -41,7 +41,9 @@ export function LoginPage() {
       <form onSubmit={onSubmit} className="w-full max-w-sm rounded-lg border p-6 space-y-4">
         <div>
           <h1 className="text-xl font-semibold">Sign in</h1>
-          <p className="text-sm text-slate-600">Use your Supabase Auth credentials.</p>
+          <p className="text-sm text-slate-600">
+            Access is invite-only. Sign in with the account your administrator created for you.
+          </p>
         </div>
         <div className="space-y-2">
           <label className="block text-sm font-medium">Email</label>
@@ -73,4 +75,3 @@ export function LoginPage() {
     </div>
   );
 }
-

@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+
 import type { ComplianceItem } from "../types";
 import { Button } from "@/shared/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card";
@@ -20,12 +22,14 @@ export function ComplianceItemsTable({
   onEdit,
   onDeactivate,
   onDelete,
+  onCreateTemplate,
 }: {
   items: ComplianceItem[];
   busyItemId: string | null;
   onEdit: (item: ComplianceItem) => void;
   onDeactivate: (item: ComplianceItem) => void;
   onDelete: (item: ComplianceItem) => void;
+  onCreateTemplate?: () => void;
 }) {
   return (
     <Card>
@@ -36,8 +40,23 @@ export function ComplianceItemsTable({
       <CardContent className="pt-0">
         {items.length === 0 ? (
           <EmptyState
-            title="No items for these filters"
-            description="Try changing the status filter or create a new compliance item."
+            title="No templates in this view"
+            description="Create a compliance template to generate recurring deadlines, then generate instances for your team."
+            actions={
+              <>
+                {onCreateTemplate ? (
+                  <Button size="sm" onClick={onCreateTemplate}>
+                    Create template
+                  </Button>
+                ) : null}
+                <Button asChild size="sm" variant="outline" className="border-neutral-200">
+                  <Link to="/instances">View instances</Link>
+                </Button>
+                <Button asChild size="sm" variant="outline" className="border-neutral-200">
+                  <Link to="/organization">Invite team</Link>
+                </Button>
+              </>
+            }
           />
         ) : (
           <TableWrap>
