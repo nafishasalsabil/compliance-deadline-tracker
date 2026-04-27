@@ -38,6 +38,13 @@ class DashboardSummaryResponse(BaseModel):
     )
 
 
+class DashboardTrendPoint(BaseModel):
+    date: str = Field(description="UTC date bucket (YYYY-MM-DD)")
+    due_count: int = Field(ge=0)
+    completed_count: int = Field(ge=0)
+    overdue_count: int = Field(ge=0)
+
+
 class DashboardSummary(BaseModel):
     now: datetime
     overdue_count: int

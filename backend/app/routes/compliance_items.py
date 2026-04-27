@@ -90,5 +90,5 @@ def delete_item(
     if item is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Compliance item not found")
     ensure_company_access(db, user, item.company_id)
-    service.delete(item)
+    service.delete(item, actor_user_id=user.id)
     return None

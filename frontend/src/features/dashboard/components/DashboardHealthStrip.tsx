@@ -14,7 +14,7 @@ export function DashboardHealthStrip({
   const denom = Math.max(1, verifiedThis + overdueCount);
   const completionPct = Math.round((verifiedThis / denom) * 100);
   const verifiedDelta = verifiedThis - verifiedPrev;
-  const rangeLabel = range === "week" ? "week" : "month";
+  const rangeLabel = range === "week" ? "week" : range === "month" ? "month" : range === "quarter" ? "quarter" : "year";
 
   return (
     <div className="rounded-xl border border-neutral-200 bg-neutral-50/80 px-4 py-3 text-sm text-neutral-700 shadow-sm">

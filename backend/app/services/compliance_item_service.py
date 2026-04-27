@@ -28,12 +28,16 @@ class ComplianceItemService:
         self,
         *,
         actor_user_id: uuid.UUID,
+        company_id: uuid.UUID,
         compliance_item_id: uuid.UUID,
         action: str,
         metadata: dict[str, Any] | None,
     ) -> None:
         self.db.add(
             ActivityLog(
+                company_id=company_id,
+                entity_type="item",
+                entity_id=compliance_item_id,
                 compliance_item_id=compliance_item_id,
                 user_id=actor_user_id,
                 action=action,
@@ -91,6 +95,7 @@ class ComplianceItemService:
         self.db.flush()
         self._append_activity(
             actor_user_id=actor_user_id,
+            company_id=company_id,
             compliance_item_id=item.id,
             action="compliance_item.created",
             metadata={
@@ -126,6 +131,7 @@ class ComplianceItemService:
             setattr(item, k, v)
         self._append_activity(
             actor_user_id=actor_user_id,
+            company_id=item.company_id,
             compliance_item_id=item.id,
             action="compliance_item.updated",
             metadata={"changes": payload.model_dump(exclude_unset=True, mode="json")},
@@ -136,6 +142,13 @@ class ComplianceItemService:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Compliance item not found")
         return reloaded
 
-    def delete(self, item: ComplianceItem) -> None:
+    def delete(self, item: ComplianceItem, *, actor_user_id: uuid.UUID) -> None:
+        self._append_activity(
+            actor_user_id=actor_user_id,
+            company_id=item.company_id,
+            compliance_item_id=item.id,
+            action="compliance_item.deleted",
+            metadata={"title": item.title},
+        )
         self.db.delete(item)
         self.db.commit()

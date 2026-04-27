@@ -147,6 +147,52 @@ It seeds:
 - a set of generated instances
 - a couple document metadata rows
 
+## Demo (demo-ready SaaS flow)
+
+### Run (Docker)
+
+```bash
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env
+docker compose up --build
+docker compose exec backend alembic upgrade head
+```
+
+### Create / mark a platform admin (local DB)
+
+After you log in once (so the backend creates a `users` row for your Supabase user id), you can mark yourself as platform admin:
+
+```bash
+docker compose exec db psql -U postgres -d compliance -c "update users set is_platform_admin=true where email='YOUR_EMAIL_HERE';"
+```
+
+### Add demo data (one company)
+
+While logged in, call the dev seed endpoint (uses your JWT; adds one company named **ABC Org** and demo templates/instances/docs/activity, and gives you an admin membership so you can see it):
+
+```bash
+curl -X POST http://localhost:8000/api/dev/seed-demo \
+  -H "Authorization: Bearer YOUR_SUPABASE_JWT"
+```
+
+### Invite a company admin / member
+
+- **Platform admin**: use `POST /api/admin/users` (platform-admin only) to provision users and optionally assign them to a company.
+- **Company admin**: use the **Organization settings** page invite form to add members.
+
+### Trigger deadline notifications (manual, dev)
+
+```bash
+curl -X POST http://localhost:8000/api/dev/run-notifications \
+  -H "Authorization: Bearer YOUR_SUPABASE_JWT"
+```
+
+This returns:
+- `instances_checked`
+- `notifications_sent`
+- `notifications_skipped`
+- `notifications_failed`
+
 ## Future improvements
 
 - **Memberships/roles**: real org membership model instead of MVP access rules.

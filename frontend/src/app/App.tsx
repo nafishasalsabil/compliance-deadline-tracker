@@ -5,6 +5,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "@/features/auth/AuthProvider";
 import { RequireAuth } from "@/features/auth/RequireAuth";
 import { LoginPage } from "@/features/auth/LoginPage";
+import { ResetPasswordPage } from "@/features/auth/ResetPasswordPage";
 import { Layout } from "./Layout";
 import { DashboardPage } from "@/pages/Dashboard";
 import { CompaniesPage } from "@/pages/Companies";
@@ -15,6 +16,7 @@ import { ComplianceCalendarPage } from "@/pages/ComplianceCalendar";
 import { RequireOrgAdmin, RequirePlatformAdmin } from "@/features/auth/RequireRole";
 import { OrganizationSettingsPage } from "@/pages/OrganizationSettings";
 import { ProfilePage } from "@/pages/Profile";
+import { ActivityPage } from "@/pages/Activity";
 
 const queryClient = new QueryClient();
 
@@ -24,6 +26,7 @@ export function App() {
       <AuthProvider>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route
             path="/"
             element={
@@ -53,6 +56,14 @@ export function App() {
               element={
                 <RequireOrgAdmin>
                   <OrganizationSettingsPage />
+                </RequireOrgAdmin>
+              }
+            />
+            <Route
+              path="/activity"
+              element={
+                <RequireOrgAdmin>
+                  <ActivityPage />
                 </RequireOrgAdmin>
               }
             />

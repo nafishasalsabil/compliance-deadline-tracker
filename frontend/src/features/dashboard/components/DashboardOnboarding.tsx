@@ -87,7 +87,7 @@ export function DashboardOnboarding({
           </Button>
           {canManageInvites ? (
             <Button asChild variant="outline" size="sm" className="border-neutral-200">
-              <Link to="/organization">Invite team member</Link>
+              <Link to="/companies">Invite team member</Link>
             </Button>
           ) : (
             <Button asChild variant="outline" size="sm" className="border-neutral-200">
@@ -134,7 +134,7 @@ export function DashboardOnboarding({
             >
               {!inviteDone ? (
                 <Button asChild size="sm" variant="outline" className="border-neutral-200">
-                  <Link to="/organization">Invite</Link>
+                  <Link to="/companies">Invite</Link>
                 </Button>
               ) : null}
             </StepRow>

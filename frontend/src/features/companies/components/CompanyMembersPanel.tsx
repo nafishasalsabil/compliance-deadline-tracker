@@ -115,7 +115,7 @@ function CompanyMembersPanel({
 }) {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("member");
-  const [sendInviteEmail, setSendInviteEmail] = useState(false);
+  const [sendInviteEmail, setSendInviteEmail] = useState(true);
 
   useEffect(() => {
     if (!inviterIsPlatformAdmin) setRole("member");
@@ -190,8 +190,8 @@ function CompanyMembersPanel({
                 onChange={(e) => setSendInviteEmail(e.target.checked)}
               />
               <label htmlFor="send-invite-email" className="text-sm leading-snug text-neutral-700">
-                Send invite email (uses Supabase Auth when mailer is configured). If unchecked, an account is still
-                created and they can sign in once they have a password (e.g. reset link from your admin).
+                Email a password setup link (Supabase password reset email). This lets the user set a password and then
+                sign in.
               </label>
             </div>
           </div>

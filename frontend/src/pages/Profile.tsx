@@ -12,6 +12,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/sha
 import { fieldLabel } from "@/lib/form-classes";
 import { cn } from "@/lib/utils";
 
+const PASSWORD_SETUP_FLAG = "needs_password_setup";
+
 function initialFromEmail(email: string): string {
   const ch = email.trim().charAt(0);
   return ch ? ch.toUpperCase() : "U";
@@ -83,6 +85,20 @@ export function ProfilePage() {
           </div>
 
           <div className="flex flex-wrap gap-2 border-t border-neutral-100 pt-5">
+            <Button
+              onClick={() => {
+                // If the user got here from a provisioning email, we expect them to set a password now.
+                // The reset page clears this flag after success.
+                try {
+                  window.localStorage.setItem(PASSWORD_SETUP_FLAG, "1");
+                } catch {
+                  // ignore
+                }
+                navigate("/reset-password");
+              }}
+            >
+              Reset password
+            </Button>
             <Button
               variant="outline"
               className="border-neutral-200"

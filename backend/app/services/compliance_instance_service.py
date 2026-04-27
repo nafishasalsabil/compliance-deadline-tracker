@@ -34,8 +34,16 @@ class ComplianceInstanceService:
         action: str,
         metadata: dict[str, Any] | None,
     ) -> None:
+        company_id = None
+        try:
+            company_id = instance.compliance_item.company_id  # type: ignore[union-attr]
+        except Exception:
+            company_id = None
         self.db.add(
             ActivityLog(
+                company_id=company_id,
+                entity_type="instance",
+                entity_id=instance.id,
                 compliance_instance_id=instance.id,
                 compliance_item_id=instance.compliance_item_id,
                 user_id=actor_user_id,

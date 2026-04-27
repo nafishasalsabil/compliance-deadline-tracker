@@ -3,14 +3,14 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, time, timedelta, timezone
 
-from sqlalchemy import and_, or_
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session, aliased, joinedload
 
 from app.models.activity_log import ActivityLog
 from app.models.compliance_instance import ComplianceInstance
 from app.models.compliance_item import ComplianceItem
 from app.models.enums import ComplianceInstanceStatus
-from app.schemas.dashboard import DashboardSummaryResponse
+from app.schemas.dashboard import DashboardSummaryResponse, DashboardTrendPoint
 from app.services.access import accessible_company_ids
 
 
@@ -247,6 +247,107 @@ class DashboardService:
             urgent_instances=urgent_instances,
             recent_activity=recent_activity,
         )
+
+    def get_trends(
+        self,
+        user_id: uuid.UUID,
+        *,
+        company_id: uuid.UUID | None,
+        days: int = 30,
+    ) -> list[DashboardTrendPoint]:
+        days = int(days or 30)
+        if days < 1:
+            days = 1
+        if days > 365:
+            days = 365
+
+        now = datetime.now(timezone.utc)
+        today_start = self._utc_day_start(now)
+        start_day = today_start - timedelta(days=days - 1)
+        end_day = today_start + timedelta(days=1)
+
+        q = self._summary_scope_query(user_id, company_id)
+        if q is None:
+            return [
+                DashboardTrendPoint(
+                    date=(start_day.date() + timedelta(days=i)).isoformat(),
+                    due_count=0,
+                    completed_count=0,
+                    overdue_count=0,
+                )
+                for i in range(days)
+            ]
+
+        # Normalize timestamps into UTC day buckets regardless of DB/session timezone.
+        due_utc = ComplianceInstance.due_date.op("AT TIME ZONE")("UTC")
+        due_day = func.date_trunc("day", due_utc).label("day")
+
+        done_ts = func.coalesce(ComplianceInstance.verified_at, ComplianceInstance.submitted_at)
+        done_utc = done_ts.op("AT TIME ZONE")("UTC")
+        done_day = func.date_trunc("day", done_utc).label("day")
+
+        base = (
+            self.db.query(ComplianceInstance)
+            .join(ComplianceItem, ComplianceItem.id == ComplianceInstance.compliance_item_id)
+        )
+        accessible = accessible_company_ids(self.db, user_id)
+        base = base.filter(ComplianceItem.company_id.in_(accessible))
+        if company_id is not None:
+            base = base.filter(ComplianceItem.company_id == company_id)
+
+        due_rows = (
+            self.db.query(due_day, func.count(ComplianceInstance.id))
+            .select_from(ComplianceInstance)
+            .join(ComplianceItem, ComplianceItem.id == ComplianceInstance.compliance_item_id)
+            .filter(ComplianceItem.company_id.in_(accessible))
+            .filter(ComplianceInstance.due_date >= start_day, ComplianceInstance.due_date < end_day)
+        )
+        if company_id is not None:
+            due_rows = due_rows.filter(ComplianceItem.company_id == company_id)
+        due_rows = due_rows.group_by(due_day).all()
+
+        completed_rows = (
+            self.db.query(done_day, func.count(ComplianceInstance.id))
+            .select_from(ComplianceInstance)
+            .join(ComplianceItem, ComplianceItem.id == ComplianceInstance.compliance_item_id)
+            .filter(ComplianceItem.company_id.in_(accessible))
+            .filter(done_ts.isnot(None))
+            .filter(done_ts >= start_day, done_ts < end_day)
+            .filter(ComplianceInstance.status.in_([ComplianceInstanceStatus.submitted, ComplianceInstanceStatus.verified]))
+        )
+        if company_id is not None:
+            completed_rows = completed_rows.filter(ComplianceItem.company_id == company_id)
+        completed_rows = completed_rows.group_by(done_day).all()
+
+        overdue_rows = (
+            self.db.query(due_day, func.count(ComplianceInstance.id))
+            .select_from(ComplianceInstance)
+            .join(ComplianceItem, ComplianceItem.id == ComplianceInstance.compliance_item_id)
+            .filter(ComplianceItem.company_id.in_(accessible))
+            .filter(ComplianceInstance.due_date >= start_day, ComplianceInstance.due_date < end_day)
+            .filter(ComplianceInstance.due_date < today_start)
+            .filter(ComplianceInstance.status.in_([ComplianceInstanceStatus.pending, ComplianceInstanceStatus.in_progress]))
+        )
+        if company_id is not None:
+            overdue_rows = overdue_rows.filter(ComplianceItem.company_id == company_id)
+        overdue_rows = overdue_rows.group_by(due_day).all()
+
+        due_map = {d.astimezone(timezone.utc).date().isoformat(): int(c) for d, c in due_rows if d is not None}
+        comp_map = {d.astimezone(timezone.utc).date().isoformat(): int(c) for d, c in completed_rows if d is not None}
+        ov_map = {d.astimezone(timezone.utc).date().isoformat(): int(c) for d, c in overdue_rows if d is not None}
+
+        out: list[DashboardTrendPoint] = []
+        for i in range(days):
+            day = (start_day.date() + timedelta(days=i)).isoformat()
+            out.append(
+                DashboardTrendPoint(
+                    date=day,
+                    due_count=due_map.get(day, 0),
+                    completed_count=comp_map.get(day, 0),
+                    overdue_count=ov_map.get(day, 0),
+                )
+            )
+        return out
 
     def get_dashboard(self, *, company_id: uuid.UUID):
         now = datetime.now(timezone.utc)

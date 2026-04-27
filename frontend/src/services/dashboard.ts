@@ -35,10 +35,25 @@ export type DashboardSummaryResponse = {
   recent_activity: DashboardActivityLog[];
 };
 
+export type DashboardTrendPoint = {
+  date: string; // YYYY-MM-DD (UTC bucket)
+  due_count: number;
+  completed_count: number;
+  overdue_count: number;
+};
+
 export const dashboardService = {
   summary(companyId?: string): Promise<DashboardSummaryResponse> {
     const qs = companyId ? `?company_id=${encodeURIComponent(companyId)}` : "";
     return apiFetch<DashboardSummaryResponse>(`/dashboard/summary${qs}`);
+  },
+
+  trends(companyId: string | undefined, days: number): Promise<DashboardTrendPoint[]> {
+    const qs = new URLSearchParams();
+    if (companyId) qs.set("company_id", companyId);
+    qs.set("days", String(days));
+    const q = qs.toString();
+    return apiFetch<DashboardTrendPoint[]>(`/dashboard/trends${q ? `?${q}` : ""}`);
   },
 
   // Legacy/company-scoped endpoints still exist for now.

@@ -14,6 +14,12 @@ from app.models.common import TimestampMixin, UUIDPrimaryKeyMixin
 class ActivityLog(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __tablename__ = "activity_logs"
 
+    company_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("companies.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    entity_type: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
+    entity_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True, index=True)
+
     compliance_instance_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("compliance_instances.id", ondelete="SET NULL"), nullable=True, index=True
     )
@@ -33,4 +39,5 @@ class ActivityLog(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     compliance_item: Mapped["ComplianceItem | None"] = relationship(
         back_populates="activity_logs", foreign_keys=[compliance_item_id]
     )
+    company: Mapped["Company | None"] = relationship(foreign_keys=[company_id])
     user: Mapped["User | None"] = relationship(back_populates="activity_logs", foreign_keys=[user_id])

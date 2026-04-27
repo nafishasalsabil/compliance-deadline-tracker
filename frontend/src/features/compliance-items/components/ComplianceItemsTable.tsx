@@ -23,6 +23,7 @@ export function ComplianceItemsTable({
   onDeactivate,
   onDelete,
   onCreateTemplate,
+  inviteHref,
 }: {
   items: ComplianceItem[];
   busyItemId: string | null;
@@ -30,6 +31,7 @@ export function ComplianceItemsTable({
   onDeactivate: (item: ComplianceItem) => void;
   onDelete: (item: ComplianceItem) => void;
   onCreateTemplate?: () => void;
+  inviteHref?: string | null;
 }) {
   return (
     <Card>
@@ -52,9 +54,11 @@ export function ComplianceItemsTable({
                 <Button asChild size="sm" variant="outline" className="border-neutral-200">
                   <Link to="/instances">View instances</Link>
                 </Button>
-                <Button asChild size="sm" variant="outline" className="border-neutral-200">
-                  <Link to="/organization">Invite team</Link>
-                </Button>
+                {inviteHref ? (
+                  <Button asChild size="sm" variant="outline" className="border-neutral-200">
+                    <Link to={inviteHref}>Invite team</Link>
+                  </Button>
+                ) : null}
               </>
             }
           />

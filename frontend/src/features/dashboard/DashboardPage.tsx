@@ -23,6 +23,9 @@ import { MyTasksPanel } from "./components/MyTasksPanel";
 import { NeedsAttentionPanel } from "./components/NeedsAttentionPanel";
 import { RecentActivityTable } from "./components/RecentActivityTable";
 import { DashboardOnboarding } from "./components/DashboardOnboarding";
+import { WorkloadTrendChart } from "./components/WorkloadTrendChart";
+
+const PASSWORD_SETUP_FLAG = "needs_password_setup";
 
 function displayNameFromUser(user: { email?: string | null; user_metadata?: Record<string, unknown> } | null | undefined): string {
   const meta = (user?.user_metadata ?? {}) as Record<string, unknown>;
@@ -39,7 +42,7 @@ function inRange(iso: string, start: Date, end: Date): boolean {
 }
 
 function formatTrend(delta: number, range: DashboardRangeMode): string {
-  const label = range === "week" ? "week" : "month";
+  const label = range === "week" ? "week" : range === "month" ? "month" : range === "quarter" ? "quarter" : "year";
   if (delta === 0) return `0 vs prior ${label}`;
   return `${delta > 0 ? "+" : ""}${delta} vs prior ${label}`;
 }
@@ -49,10 +52,21 @@ export function DashboardPage() {
   const [userDisplayName, setUserDisplayName] = useState<string>("there");
   const [activeCompanyId, setActiveCompanyIdState] = useState<string | null>(getActiveCompanyId());
   const [range, setRange] = useState<DashboardRangeMode>("week");
+  const [quarter, setQuarter] = useState<1 | 2 | 3 | 4>(() => (Math.floor(new Date().getMonth() / 3) + 1) as 1 | 2 | 3 | 4);
+  const [trendDays, setTrendDays] = useState<30 | 90>(30);
   const { me, isMeLoading } = useAuth();
+  const [needsPasswordSetup, setNeedsPasswordSetup] = useState(false);
 
   useEffect(() => {
     getCurrentUser().then((user) => setUserDisplayName(displayNameFromUser(user)));
+  }, []);
+
+  useEffect(() => {
+    try {
+      setNeedsPasswordSetup(window.localStorage.getItem(PASSWORD_SETUP_FLAG) === "1");
+    } catch {
+      setNeedsPasswordSetup(false);
+    }
   }, []);
 
   const companiesQuery = useQuery({
@@ -130,11 +144,17 @@ export function DashboardPage() {
     }
   }, [resolvedActiveCompanyId]);
 
-  const bounds = useMemo(() => getDashboardBounds(range), [range]);
+  const bounds = useMemo(() => getDashboardBounds(range, new Date(), range === "quarter" ? { quarter } : undefined), [range, quarter]);
 
   const summaryQuery = useQuery({
     queryKey: ["dashboard-summary", resolvedActiveCompanyId],
     queryFn: () => dashboardService.summary(resolvedActiveCompanyId ?? undefined),
+    enabled: !!resolvedActiveCompanyId,
+  });
+
+  const trendsQuery = useQuery({
+    queryKey: ["dashboard-trends", resolvedActiveCompanyId, trendDays],
+    queryFn: () => dashboardService.trends(resolvedActiveCompanyId ?? undefined, trendDays),
     enabled: !!resolvedActiveCompanyId,
   });
 
@@ -221,6 +241,13 @@ export function DashboardPage() {
             <div className="flex items-center gap-1 rounded-lg border border-neutral-200 bg-white p-0.5 shadow-sm">
               <button
                 type="button"
+                className={`rounded-md px-2.5 py-1 text-xs font-semibold ${range === "quarter" ? "bg-neutral-900 text-white" : "text-neutral-600 hover:bg-neutral-50"}`}
+                onClick={() => setRange("quarter")}
+              >
+                Quarterly
+              </button>
+              <button
+                type="button"
                 className={`rounded-md px-2.5 py-1 text-xs font-semibold ${range === "week" ? "bg-neutral-900 text-white" : "text-neutral-600 hover:bg-neutral-50"}`}
                 onClick={() => setRange("week")}
               >
@@ -233,7 +260,29 @@ export function DashboardPage() {
               >
                 Month
               </button>
+              <button
+                type="button"
+                className={`rounded-md px-2.5 py-1 text-xs font-semibold ${range === "year" ? "bg-neutral-900 text-white" : "text-neutral-600 hover:bg-neutral-50"}`}
+                onClick={() => setRange("year")}
+              >
+                Year
+              </button>
             </div>
+            {range === "quarter" ? (
+              <div className="flex items-center gap-2">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-neutral-500">Quarter</div>
+                <select
+                  className="h-8 rounded-lg border border-neutral-200 bg-white px-2.5 text-xs font-semibold text-neutral-700 shadow-sm outline-none focus:border-neutral-300"
+                  value={quarter}
+                  onChange={(e) => setQuarter(Number(e.target.value) as 1 | 2 | 3 | 4)}
+                >
+                  <option value={1}>Q1</option>
+                  <option value={2}>Q2</option>
+                  <option value={3}>Q3</option>
+                  <option value={4}>Q4</option>
+                </select>
+              </div>
+            ) : null}
           </div>
           {summaryQuery.dataUpdatedAt ? (
             <p className="text-[11px] text-neutral-500">
@@ -250,6 +299,13 @@ export function DashboardPage() {
           ) : null}
         </div>
       </header>
+
+      {needsPasswordSetup ? (
+        <PageBanner variant="error">
+          Your account needs a password set. Go to <Link className="underline" to="/profile">Profile</Link> and click{" "}
+          <span className="font-semibold">Reset password</span>.
+        </PageBanner>
+      ) : null}
 
       {companiesQuery.isLoading && (
         <Card className="rounded-xl border border-neutral-200 shadow-sm">
@@ -352,6 +408,40 @@ export function DashboardPage() {
                 verifiedThis={verifiedThis}
                 verifiedPrev={verifiedPrev}
               />
+
+              <Card className="rounded-xl border border-neutral-200 shadow-sm">
+                <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="space-y-1">
+                    <CardTitle className="text-base">Compliance workload trend</CardTitle>
+                    <CardDescription>Daily due, completed, and overdue volumes (UTC).</CardDescription>
+                  </div>
+                  <div className="flex items-center gap-1 rounded-lg border border-neutral-200 bg-white p-0.5 shadow-sm">
+                    <button
+                      type="button"
+                      className={`rounded-md px-2.5 py-1 text-xs font-semibold ${trendDays === 30 ? "bg-neutral-900 text-white" : "text-neutral-600 hover:bg-neutral-50"}`}
+                      onClick={() => setTrendDays(30)}
+                    >
+                      30 days
+                    </button>
+                    <button
+                      type="button"
+                      className={`rounded-md px-2.5 py-1 text-xs font-semibold ${trendDays === 90 ? "bg-neutral-900 text-white" : "text-neutral-600 hover:bg-neutral-50"}`}
+                      onClick={() => setTrendDays(90)}
+                    >
+                      90 days
+                    </button>
+                  </div>
+                </CardHeader>
+                <CardContent className="pt-0">
+                  {trendsQuery.isLoading ? (
+                    <div className="py-10 text-sm text-neutral-600">Loading trend…</div>
+                  ) : trendsQuery.isError ? (
+                    <div className="py-10 text-sm font-medium text-red-600">{toApiError(trendsQuery.error).message}</div>
+                  ) : (
+                    <WorkloadTrendChart rows={trendsQuery.data ?? []} />
+                  )}
+                </CardContent>
+              </Card>
 
               <NeedsAttentionPanel rows={summaryQuery.data.urgent_instances} />
 

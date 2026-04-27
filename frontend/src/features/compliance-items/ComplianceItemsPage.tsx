@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { Company } from "@/features/companies/types";
+import { useAuth } from "@/features/auth/AuthProvider";
 import { getActiveCompanyId, setActiveCompanyId } from "@/features/companies/activeCompany";
 import type { ComplianceItem } from "./types";
 import { companiesService } from "@/services/companies";
@@ -20,6 +21,7 @@ import { ComplianceItemsTable } from "./components/ComplianceItemsTable";
 
 export function ComplianceItemsPage() {
   const queryClient = useQueryClient();
+  const { me, isMeLoading } = useAuth();
   const [companyId, setCompanyId] = useState<string | null>(getActiveCompanyId());
   const [activeFilter, setActiveFilter] = useState<"active" | "inactive" | "all">("active");
   const [panelOpen, setPanelOpen] = useState(false);
@@ -37,6 +39,19 @@ export function ComplianceItemsPage() {
     if (companyId && companies.some((c) => c.id === companyId)) return companyId;
     return companies[0].id;
   }, [companies, companyId]);
+
+  const activeCompanyRole = useMemo(() => {
+    if (me?.is_platform_admin) return "platform_admin";
+    if (!resolvedCompanyId) return null;
+    return companies.find((c) => c.id === resolvedCompanyId)?.current_user_role ?? null;
+  }, [companies, me?.is_platform_admin, resolvedCompanyId]);
+
+  const inviteHref = useMemo(() => {
+    if (isMeLoading) return null;
+    if (activeCompanyRole === "platform_admin") return "/companies";
+    if (activeCompanyRole === "admin") return "/organization";
+    return null;
+  }, [activeCompanyRole, isMeLoading]);
 
   const isActiveParam = activeFilter === "all" ? undefined : activeFilter === "active";
 
@@ -218,6 +233,7 @@ export function ComplianceItemsPage() {
         <ComplianceItemsTable
           items={itemsQuery.data}
           busyItemId={busyItemId}
+          inviteHref={inviteHref}
           onCreateTemplate={() => {
             setEditing(null);
             setPanelOpen(true);

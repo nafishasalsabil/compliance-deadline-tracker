@@ -12,6 +12,9 @@ from app.routes.dashboard_summary import router as dashboard_summary_router
 from app.routes.documents import router as documents_router
 from app.routes.health import router as health_router
 from app.routes.me import router as me_router
+from app.routes.activity_logs import router as activity_logs_router
+from app.routes.dev_notifications import router as dev_notifications_router
+from app.routes.dev_seed import router as dev_seed_router
 
 api_router = APIRouter()
 
@@ -27,5 +30,8 @@ api_router.include_router(
     tags=["compliance-instances"],
 )
 api_router.include_router(documents_router, prefix="/documents", tags=["documents"])
+api_router.include_router(activity_logs_router, prefix="/activity-logs", tags=["activity-logs"])
+api_router.include_router(dev_notifications_router, prefix="/dev", tags=["dev"])
+api_router.include_router(dev_seed_router, prefix="/dev", tags=["dev"])
 api_router.include_router(dashboard_summary_router, prefix="/dashboard", tags=["dashboard"])
 api_router.include_router(dashboard_router, prefix="/companies/{company_id}", tags=["dashboard"])

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 
 import { useAuth } from "@/features/auth/AuthProvider";
 import { getActiveCompanyId } from "@/features/companies/activeCompany";
@@ -7,6 +8,7 @@ import type { Company } from "@/features/companies/types";
 import { CompanyFormPanel } from "@/features/companies/components/CompanyFormPanel";
 import { CompanyMembersPanel } from "@/features/companies/components/CompanyMembersPanel";
 import { PageHeader, PageShell } from "@/shared/layout/PageShell";
+import { Button } from "@/shared/ui/button";
 import { companiesService } from "@/services/companies";
 import { toApiError } from "@/services/http";
 import { PageBanner } from "@/shared/ui/page-banner";
@@ -107,6 +109,16 @@ export function OrganizationSettingsPage() {
         description="Manage your organization name and members."
         actions={null}
       />
+
+      {me?.is_platform_admin ? (
+        <PageBanner variant="neutral">
+          You&apos;re a platform admin—manage organizations and invitations from{" "}
+          <Button asChild variant="link" className="h-auto p-0 text-neutral-900 underline">
+            <Link to="/companies">Companies</Link>
+          </Button>
+          .
+        </PageBanner>
+      ) : null}
 
       {notice && <PageBanner variant="success">{notice}</PageBanner>}
       {actionError && <PageBanner variant="error">{actionError}</PageBanner>}

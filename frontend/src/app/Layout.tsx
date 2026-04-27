@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet } from "react-router-dom";
-import { Building2, CalendarDays, ClipboardList, LayoutDashboard, ListChecks, LogOut } from "lucide-react";
+import { Activity, Building2, CalendarDays, ClipboardList, LayoutDashboard, ListChecks, LogOut } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 
 import { supabase } from "@/features/auth/supabaseClient";
@@ -94,15 +94,27 @@ export function Layout() {
 
           <div className={navSection}>Organization</div>
           {activeRole === "platform_admin" ? (
-            <NavLink to="/companies" className={navClass}>
-              <Building2 className="size-4 shrink-0" strokeWidth={1.75} />
-              Organizations
-            </NavLink>
+            <>
+              <NavLink to="/companies" className={navClass}>
+                <Building2 className="size-4 shrink-0" strokeWidth={1.75} />
+                Organizations
+              </NavLink>
+              <NavLink to="/activity" className={navClass}>
+                <Activity className="size-4 shrink-0" strokeWidth={1.75} />
+                Activity
+              </NavLink>
+            </>
           ) : activeRole === "admin" ? (
-            <NavLink to="/organization" className={navClass}>
-              <Building2 className="size-4 shrink-0" strokeWidth={1.75} />
-              Organization settings
-            </NavLink>
+            <>
+              <NavLink to="/organization" className={navClass}>
+                <Building2 className="size-4 shrink-0" strokeWidth={1.75} />
+                Organization settings
+              </NavLink>
+              <NavLink to="/activity" className={navClass}>
+                <Activity className="size-4 shrink-0" strokeWidth={1.75} />
+                Activity
+              </NavLink>
+            </>
           ) : null}
 
           <div className={navSection}>Work</div>

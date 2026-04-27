@@ -10,8 +10,8 @@ class CompanyMemberInviteCreate(BaseModel):
     email: str = Field(min_length=3, max_length=320)
     role: str = Field(default="member", max_length=40)
     send_invite_email: bool = Field(
-        default=False,
-        description="If true, Supabase sends an invite email (requires Auth mailer). Otherwise a confirmed user is created without mailing.",
+        default=True,
+        description="If true, Supabase sends a password set/reset email (requires Auth mailer). Otherwise a user is provisioned without emailing.",
     )
 
 

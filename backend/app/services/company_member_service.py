@@ -5,10 +5,17 @@ import uuid
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.core.settings import settings
+from app.models.activity_log import ActivityLog
 from app.models.company_invitation import CompanyInvitation
 from app.models.company_membership import CompanyMembership
 from app.models.user import User
-from app.services.supabase_auth_admin import admin_create_user_with_email, admin_invite_user_by_email, find_auth_user_id_by_email
+from app.services.supabase_auth_admin import (
+    admin_create_user_with_email,
+    admin_delete_user,
+    find_auth_user_id_by_email,
+    send_password_reset_email,
+)
 
 
 def _norm_email(email: str) -> str:
@@ -170,6 +177,16 @@ class CompanyMemberService:
             )
             if existing is not None:
                 _clear_pending_invites_for_email(self.db, company_id=company_id, email_n=email_n)
+                self.db.add(
+                    ActivityLog(
+                        company_id=company_id,
+                        entity_type="member",
+                        entity_id=existing_user.id,
+                        user_id=invited_by_user_id,
+                        action="member.invite_skipped_already_member",
+                        metadata_json={"email": email_n, "role": role},
+                    )
+                )
                 self.db.commit()
                 return
             self.db.add(
@@ -180,6 +197,16 @@ class CompanyMemberService:
                 )
             )
             _clear_pending_invites_for_email(self.db, company_id=company_id, email_n=email_n)
+            self.db.add(
+                ActivityLog(
+                    company_id=company_id,
+                    entity_type="member",
+                    entity_id=existing_user.id,
+                    user_id=invited_by_user_id,
+                    action="member.added",
+                    metadata_json={"email": email_n, "role": role},
+                )
+            )
             self.db.commit()
             return
 
@@ -188,10 +215,13 @@ class CompanyMemberService:
 
         auth_user_id = find_auth_user_id_by_email(email_n)
         if auth_user_id is None:
-            if send_invite_email:
-                auth_user_id = admin_invite_user_by_email(email=email_n)
-            else:
-                auth_user_id = admin_create_user_with_email(email=email_n)
+            auth_user_id = admin_create_user_with_email(email=email_n)
+        if send_invite_email:
+            # Option A: email a password set/reset link instead of sending a Supabase "invite" link.
+            send_password_reset_email(
+                email=email_n,
+                redirect_to=f"{settings.frontend_origin.rstrip('/')}/reset-password",
+            )
 
         # Ensure the local `users` row exists before inserting membership (prevents FK violations).
         _ensure_local_user(self.db, user_id=auth_user_id, email_n=email_n)
@@ -202,6 +232,16 @@ class CompanyMemberService:
             .first()
         )
         if dup is not None:
+            self.db.add(
+                ActivityLog(
+                    company_id=company_id,
+                    entity_type="member",
+                    entity_id=auth_user_id,
+                    user_id=invited_by_user_id,
+                    action="member.invite_skipped_already_member",
+                    metadata_json={"email": email_n, "role": role},
+                )
+            )
             self.db.commit()
             return
 
@@ -210,6 +250,16 @@ class CompanyMemberService:
                 company_id=company_id,
                 user_id=auth_user_id,
                 role=role,
+            )
+        )
+        self.db.add(
+            ActivityLog(
+                company_id=company_id,
+                entity_type="member",
+                entity_id=auth_user_id,
+                user_id=invited_by_user_id,
+                action="member.added",
+                metadata_json={"email": email_n, "role": role, "emailed_password_setup": bool(send_invite_email)},
             )
         )
         self.db.commit()
@@ -257,6 +307,30 @@ class CompanyMemberService:
             .delete(synchronize_session=False)
         )
         if deleted:
+            # If the user now belongs to no companies and is not a platform admin, fully delete them
+            # from Auth + local DB (MVP expectation: removing a member deletes the account).
+            remaining = (
+                self.db.query(CompanyMembership.id)
+                .filter(CompanyMembership.user_id == target_id)
+                .first()
+            )
+            user = self.db.get(User, target_id)
+            is_platform = bool(user.is_platform_admin) if user is not None else False
+            if remaining is None and not is_platform:
+                # Delete from Supabase Auth first (source of truth for auth).
+                admin_delete_user(user_id=target_id)
+                # Then delete local row.
+                self.db.query(User).filter(User.id == target_id).delete(synchronize_session=False)
+            self.db.add(
+                ActivityLog(
+                    company_id=company_id,
+                    entity_type="member",
+                    entity_id=target_id,
+                    user_id=actor_user_id,
+                    action="member.removed",
+                    metadata_json={"deleted_user": bool(remaining is None and not is_platform)},
+                )
+            )
             self.db.commit()
             return
 

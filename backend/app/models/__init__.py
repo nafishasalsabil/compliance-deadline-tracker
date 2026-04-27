@@ -6,6 +6,7 @@ from app.models.compliance_item import ComplianceItem
 from app.models.compliance_instance import ComplianceInstance
 from app.models.document import Document
 from app.models.enums import ComplianceFrequency, ComplianceInstanceStatus
+from app.models.notification_log import NotificationLog
 from app.models.user import User
 
 __all__ = [
@@ -19,5 +20,6 @@ __all__ = [
     "ComplianceInstanceStatus",
     "Document",
     "ActivityLog",
+    "NotificationLog",
 ]
 

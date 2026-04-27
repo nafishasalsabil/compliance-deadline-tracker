@@ -74,6 +74,9 @@ class DocumentService:
         self.db.flush()
         self.db.add(
             ActivityLog(
+                company_id=instance.compliance_item.company_id,
+                entity_type="document",
+                entity_id=doc.id,
                 compliance_instance_id=instance.id,
                 compliance_item_id=instance.compliance_item_id,
                 user_id=actor_user_id,
@@ -87,3 +90,36 @@ class DocumentService:
         )
         self.db.commit()
         return self._base_query().filter(Document.id == doc.id).one()
+
+    def delete(
+        self,
+        *,
+        actor_user_id: uuid.UUID,
+        document_id: uuid.UUID,
+    ) -> None:
+        doc = self._base_query().filter(Document.id == document_id).first()
+        if doc is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+        inst = self._instance_for_access(doc.compliance_instance_id)
+        if inst is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Compliance instance not found")
+        self._ensure_instance_access(actor_user_id, inst)
+
+        self.db.add(
+            ActivityLog(
+                company_id=inst.compliance_item.company_id,
+                entity_type="document",
+                entity_id=doc.id,
+                compliance_instance_id=inst.id,
+                compliance_item_id=inst.compliance_item_id,
+                user_id=actor_user_id,
+                action="document.deleted",
+                metadata_json={
+                    "document_id": str(doc.id),
+                    "file_name": doc.file_name,
+                    "compliance_instance_id": str(inst.id),
+                },
+            )
+        )
+        self.db.delete(doc)
+        self.db.commit()

@@ -27,6 +27,18 @@ def _service_headers() -> dict[str, str]:
 def _auth_base() -> str:
     return settings.supabase_url.rstrip("/") + "/auth/v1"
 
+def _anon_headers() -> dict[str, str]:
+    key = (settings.supabase_anon_key or "").strip()
+    if not key:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Password reset email is not configured (missing SUPABASE_ANON_KEY on the server).",
+        )
+    return {
+        "apikey": key,
+        "Content-Type": "application/json",
+    }
+
 
 def _supabase_upstream_error(*, operation: str, status_code: int) -> HTTPException:
     """User-facing errors only — never echo Supabase response bodies (may contain secrets or internals)."""
@@ -129,3 +141,32 @@ def admin_invite_user_by_email(*, email: str) -> uuid.UUID:
         if existing is not None:
             return existing
     raise _supabase_upstream_error(operation="inviting a user", status_code=r.status_code)
+
+def send_password_reset_email(*, email: str, redirect_to: str) -> None:
+    """
+    Trigger Supabase's standard password reset email (no public signup required).
+
+    This uses the public Auth endpoint (/recover) but is called from the backend,
+    and includes a redirect_to back into this app (e.g. /reset-password).
+    """
+    body = {"email": email.strip().lower(), "redirect_to": redirect_to}
+    with httpx.Client(timeout=30.0) as client:
+        r = client.post(f"{_auth_base()}/recover", headers=_anon_headers(), json=body)
+    if r.status_code in (200, 201):
+        return
+    raise _supabase_upstream_error(operation="sending a password reset email", status_code=r.status_code)
+
+
+def admin_delete_user(*, user_id: uuid.UUID) -> None:
+    """
+    Delete a Supabase Auth user via Admin API.
+
+    Note: this is destructive. Callers should ensure the user should truly be deleted
+    (e.g. no remaining company memberships and not a platform admin).
+    """
+    with httpx.Client(timeout=30.0) as client:
+        r = client.delete(f"{_auth_base()}/admin/users/{user_id}", headers=_service_headers())
+    # Supabase returns 200/204 on success; 404 if already deleted.
+    if r.status_code in (200, 204, 404):
+        return
+    raise _supabase_upstream_error(operation="deleting a user", status_code=r.status_code)

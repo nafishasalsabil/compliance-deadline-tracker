@@ -175,9 +175,9 @@ export function ComplianceItemFormPanel({
               className={`${fieldInput} font-mono text-xs`}
               value={s.company_id}
               onChange={(e) => setField("company_id", e.target.value)}
-              disabled={mode === "edit"}
+              disabled
             />
-            <p className={fieldHelper}>UUID of the company that owns this template.</p>
+            <p className={fieldHelper}>This template will be created for the currently selected company.</p>
             {fieldErrors.company_id && <div className="text-xs font-medium text-red-600">{fieldErrors.company_id}</div>}
           </div>
 
