@@ -1,14 +1,29 @@
 import { useEffect, useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { ComplianceFrequency, ComplianceItem } from "../types";
 import { fieldHelper, fieldInput, fieldLabel, fieldSelect, fieldTextarea } from "@/lib/form-classes";
 import { Button } from "@/shared/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card";
+import { toApiError } from "@/services/http";
+import { documentRequirementsService, type DocumentRequirement } from "@/services/documentRequirements";
 
 type FormState = {
   company_id: string;
   title: string;
   description: string;
+
+  regulation_area: string;
+  authority_name: string;
+  legal_basis: string;
+  submission_channel: string;
+  internal_owner_role: string;
+
+  risk_rating: string;
+  risk_notes: string;
+  penalty_notes: string;
+  lead_time_days: string;
+
   frequency: ComplianceFrequency;
   day_of_month: string;
   month_of_year: string;
@@ -24,6 +39,18 @@ function toInitialState(mode: "create" | "edit", companyId: string, item?: Compl
       company_id: item.company_id,
       title: item.title,
       description: item.description ?? "",
+
+      regulation_area: item.regulation_area ?? "",
+      authority_name: item.authority_name ?? "",
+      legal_basis: item.legal_basis ?? "",
+      submission_channel: item.submission_channel ?? "",
+      internal_owner_role: item.internal_owner_role ?? "",
+
+      risk_rating: item.risk_rating ?? "",
+      risk_notes: item.risk_notes ?? "",
+      penalty_notes: item.penalty_notes ?? "",
+      lead_time_days: item.lead_time_days?.toString() ?? "",
+
       frequency: item.frequency,
       day_of_month: item.day_of_month?.toString() ?? "",
       month_of_year: item.month_of_year?.toString() ?? "",
@@ -35,6 +62,18 @@ function toInitialState(mode: "create" | "edit", companyId: string, item?: Compl
     company_id: companyId,
     title: "",
     description: "",
+
+    regulation_area: "",
+    authority_name: "",
+    legal_basis: "",
+    submission_channel: "",
+    internal_owner_role: "",
+
+    risk_rating: "",
+    risk_notes: "",
+    penalty_notes: "",
+    lead_time_days: "",
+
     frequency: "monthly",
     day_of_month: "15",
     month_of_year: "12",
@@ -61,6 +100,18 @@ export function ComplianceItemFormPanel({
     company_id: string;
     title: string;
     description: string | null;
+
+    regulation_area?: string | null;
+    authority_name?: string | null;
+    legal_basis?: string | null;
+    submission_channel?: string | null;
+    internal_owner_role?: string | null;
+
+    risk_rating?: string | null;
+    risk_notes?: string | null;
+    penalty_notes?: string | null;
+    lead_time_days?: number | null;
+
     frequency: ComplianceFrequency;
     day_of_month?: number | null;
     month_of_year?: number | null;
@@ -69,6 +120,7 @@ export function ComplianceItemFormPanel({
   }) => void | Promise<void>;
   onCancel?: () => void;
 }) {
+  const queryClient = useQueryClient();
   const initial = useMemo(() => toInitialState(mode, defaultCompanyId, item), [mode, defaultCompanyId, item]);
   const [s, setS] = useState<FormState>(initial);
   const [fieldErrors, setFieldErrors] = useState<FormErrors>({});
@@ -138,6 +190,20 @@ export function ComplianceItemFormPanel({
       assigned_user_id: s.assigned_user_id.trim() ? s.assigned_user_id.trim() : null,
     };
 
+    payload.regulation_area = s.regulation_area.trim() ? s.regulation_area.trim() : null;
+    payload.authority_name = s.authority_name.trim() ? s.authority_name.trim() : null;
+    payload.legal_basis = s.legal_basis.trim() ? s.legal_basis.trim() : null;
+    payload.submission_channel = s.submission_channel.trim() ? s.submission_channel.trim() : null;
+    payload.internal_owner_role = s.internal_owner_role.trim() ? s.internal_owner_role.trim() : null;
+
+    payload.risk_rating = s.risk_rating.trim() ? s.risk_rating.trim() : null;
+    payload.risk_notes = s.risk_notes.trim() ? s.risk_notes.trim() : null;
+    payload.penalty_notes = s.penalty_notes.trim() ? s.penalty_notes.trim() : null;
+    {
+      const n = Number(s.lead_time_days);
+      payload.lead_time_days = s.lead_time_days.trim() ? (Number.isFinite(n) ? n : null) : null;
+    }
+
     if (s.frequency === "custom") {
       const n = Number(scheduleFields.interval);
       payload.custom_interval_days = Number.isFinite(n) && n > 0 ? n : null;
@@ -158,6 +224,43 @@ export function ComplianceItemFormPanel({
 
     onSubmit(payload);
   }
+
+  const requirementsQuery = useQuery({
+    queryKey: ["doc-requirements", item?.id],
+    queryFn: async () => documentRequirementsService.list(item!.id),
+    enabled: mode === "edit" && !!item?.id,
+  });
+
+  const createReqMutation = useMutation({
+    mutationFn: async (input: { name: string; is_required: boolean }) => {
+      if (!item) throw new Error("Missing item");
+      return documentRequirementsService.create(item.id, input);
+    },
+    onSuccess: async () => {
+      await requirementsQuery.refetch();
+    },
+  });
+
+  const updateReqMutation = useMutation({
+    mutationFn: async (args: { requirementId: string; patch: Partial<DocumentRequirement> }) => {
+      if (!item) throw new Error("Missing item");
+      return documentRequirementsService.update(item.id, args.requirementId, args.patch);
+    },
+    onSuccess: async () => {
+      await requirementsQuery.refetch();
+    },
+  });
+
+  const deleteReqMutation = useMutation({
+    mutationFn: async (requirementId: string) => {
+      if (!item) throw new Error("Missing item");
+      return documentRequirementsService.delete(item.id, requirementId);
+    },
+    onSuccess: async () => {
+      await requirementsQuery.refetch();
+      void queryClient.invalidateQueries({ queryKey: ["client-docs"], exact: false });
+    },
+  });
 
   return (
     <Card>
@@ -219,6 +322,203 @@ export function ComplianceItemFormPanel({
           </div>
           </div>
         </div>
+
+        <div className="border-t border-slate-100 pt-6">
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Register (optional)</h4>
+          <div className="mt-3 grid gap-4 md:grid-cols-2">
+            <div className="space-y-1.5">
+              <label className={fieldLabel}>Regulation area</label>
+              <select
+                className={fieldSelect}
+                value={s.regulation_area}
+                onChange={(e) => setField("regulation_area", e.target.value)}
+              >
+                <option value="">Unspecified</option>
+                <option value="tax_vat">Tax / VAT</option>
+                <option value="company_law">Company law</option>
+                <option value="labor_hr">Labor / HR</option>
+                <option value="trade_license">Trade / license</option>
+                <option value="industry">Industry rules</option>
+                <option value="environment">Environmental</option>
+                <option value="data_security">Data / security</option>
+                <option value="other">Other</option>
+              </select>
+              <p className={fieldHelper}>Used for register-style filtering and reporting.</p>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className={fieldLabel}>Authority</label>
+              <input
+                className={fieldInput}
+                value={s.authority_name}
+                onChange={(e) => setField("authority_name", e.target.value)}
+                placeholder="e.g. NBR, RJSC, City Corporation"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className={fieldLabel}>Submission channel</label>
+              <input
+                className={fieldInput}
+                value={s.submission_channel}
+                onChange={(e) => setField("submission_channel", e.target.value)}
+                placeholder="e.g. VAT portal / Physical submission"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className={fieldLabel}>Internal owner role</label>
+              <input
+                className={fieldInput}
+                value={s.internal_owner_role}
+                onChange={(e) => setField("internal_owner_role", e.target.value)}
+                placeholder="e.g. Finance / Legal / HR"
+              />
+            </div>
+
+            <div className="space-y-1.5 md:col-span-2">
+              <label className={fieldLabel}>Legal basis / notes</label>
+              <textarea
+                className={fieldTextarea}
+                rows={3}
+                value={s.legal_basis}
+                onChange={(e) => setField("legal_basis", e.target.value)}
+                placeholder="Optional reference: section, rule, portal instruction, etc."
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="border-t border-slate-100 pt-6">
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Risk (optional)</h4>
+          <div className="mt-3 grid gap-4 md:grid-cols-2">
+            <div className="space-y-1.5">
+              <label className={fieldLabel}>Risk rating</label>
+              <select
+                className={fieldSelect}
+                value={s.risk_rating}
+                onChange={(e) => setField("risk_rating", e.target.value)}
+              >
+                <option value="">Unspecified</option>
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="critical">Critical</option>
+              </select>
+              <p className={fieldHelper}>A simple severity tag for portfolio reporting.</p>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className={fieldLabel}>Lead time (days)</label>
+              <input
+                className={fieldInput}
+                type="number"
+                min={0}
+                value={s.lead_time_days}
+                onChange={(e) => setField("lead_time_days", e.target.value)}
+                placeholder="e.g. 10"
+              />
+              <p className={fieldHelper}>How many days before the due date work should start.</p>
+            </div>
+
+            <div className="space-y-1.5 md:col-span-2">
+              <label className={fieldLabel}>Risk notes</label>
+              <textarea
+                className={fieldTextarea}
+                rows={3}
+                value={s.risk_notes}
+                onChange={(e) => setField("risk_notes", e.target.value)}
+                placeholder="What could go wrong? What triggers this risk?"
+              />
+            </div>
+
+            <div className="space-y-1.5 md:col-span-2">
+              <label className={fieldLabel}>Penalty / impact</label>
+              <textarea
+                className={fieldTextarea}
+                rows={3}
+                value={s.penalty_notes}
+                onChange={(e) => setField("penalty_notes", e.target.value)}
+                placeholder="Penalty, business impact, legal risk, escalation, etc."
+              />
+            </div>
+          </div>
+        </div>
+
+        {mode === "edit" && item ? (
+          <div className="border-t border-slate-100 pt-6">
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Evidence requirements</h4>
+            <div className="mt-3 space-y-3">
+              <p className={fieldHelper}>
+                Define the documents you expect for each filing instance (e.g. challan, acknowledgement, signed minutes).
+              </p>
+
+              {requirementsQuery.isError ? (
+                <div className="text-sm font-medium text-red-600">{toApiError(requirementsQuery.error).message}</div>
+              ) : null}
+
+              <div className="rounded-lg border border-slate-200 bg-white">
+                <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-2">
+                  <div className="text-sm font-semibold text-slate-800">Checklist</div>
+                  <div className="text-xs text-slate-500">
+                    {requirementsQuery.isLoading ? "Loading…" : `${(requirementsQuery.data ?? []).length} items`}
+                  </div>
+                </div>
+
+                <div className="divide-y divide-slate-100">
+                  {(requirementsQuery.data ?? []).map((r) => (
+                    <div key={r.id} className="flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-medium text-slate-900">{r.name}</div>
+                        {r.description ? <div className="mt-0.5 text-xs text-slate-600">{r.description}</div> : null}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(r.is_required)}
+                            onChange={async (e) => {
+                              await updateReqMutation.mutateAsync({
+                                requirementId: r.id,
+                                patch: { is_required: e.target.checked },
+                              });
+                            }}
+                            disabled={updateReqMutation.isPending || deleteReqMutation.isPending}
+                          />
+                          Required
+                        </label>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={deleteReqMutation.isPending}
+                          onClick={async () => {
+                            const ok = window.confirm(`Delete requirement "${r.name}"?`);
+                            if (!ok) return;
+                            await deleteReqMutation.mutateAsync(r.id);
+                          }}
+                        >
+                          Delete
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+
+                  {!requirementsQuery.isLoading && (requirementsQuery.data ?? []).length === 0 ? (
+                    <div className="px-3 py-3 text-sm text-slate-600">No requirements yet.</div>
+                  ) : null}
+                </div>
+              </div>
+
+              <AddRequirementRow
+                busy={createReqMutation.isPending}
+                error={createReqMutation.isError ? toApiError(createReqMutation.error).message : null}
+                onAdd={async (name, required) => {
+                  await createReqMutation.mutateAsync({ name, is_required: required });
+                }}
+              />
+            </div>
+          </div>
+        ) : null}
 
         <div className="border-t border-slate-100 pt-6">
           <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Schedule</h4>
@@ -303,6 +603,56 @@ export function ComplianceItemFormPanel({
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+function AddRequirementRow({
+  busy,
+  error,
+  onAdd,
+}: {
+  busy: boolean;
+  error: string | null;
+  onAdd: (name: string, required: boolean) => void | Promise<void>;
+}) {
+  const [name, setName] = useState("");
+  const [required, setRequired] = useState(true);
+
+  return (
+    <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+      <div className="grid gap-3 sm:grid-cols-3 sm:items-end">
+        <div className="space-y-1.5 sm:col-span-2">
+          <label className={fieldLabel}>New requirement</label>
+          <input
+            className={fieldInput}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="e.g. Payment challan"
+            disabled={busy}
+          />
+        </div>
+        <div className="flex items-center justify-between gap-3 sm:justify-end">
+          <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+            <input type="checkbox" checked={required} onChange={(e) => setRequired(e.target.checked)} disabled={busy} />
+            Required
+          </label>
+          <Button
+            size="sm"
+            disabled={busy || !name.trim()}
+            onClick={async () => {
+              const trimmed = name.trim();
+              if (!trimmed) return;
+              await onAdd(trimmed, required);
+              setName("");
+              setRequired(true);
+            }}
+          >
+            {busy ? "Adding…" : "Add"}
+          </Button>
+        </div>
+      </div>
+      {error ? <div className="mt-2 text-sm font-medium text-red-600">{error}</div> : null}
+    </div>
   );
 }
 

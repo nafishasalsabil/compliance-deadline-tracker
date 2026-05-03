@@ -1,21 +1,37 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { supabase } from "./supabaseClient";
 import { useAuth } from "./AuthProvider";
+import { useFirm } from "@/features/firm/FirmProvider";
 import { Button } from "@/shared/ui/button";
 
 export function LoginPage() {
   const nav = useNavigate();
   const { session } = useAuth();
+  const { firmId, isPlatformAdmin, isFirmLoading, firmError } = useFirm();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  if (session) {
-    nav("/dashboard", { replace: true });
-  }
+  useEffect(() => {
+    if (!session) return;
+    if (isFirmLoading) return;
+    if (firmError === "NO_FIRM_MEMBERSHIP") {
+      setError("Your account is not linked to a firm. Contact your administrator.");
+      return;
+    }
+    if (firmId) {
+      nav(`/firm/${encodeURIComponent(firmId)}/dashboard`, { replace: true });
+      return;
+    }
+    if (isPlatformAdmin) {
+      nav("/admin/firms", { replace: true });
+      return;
+    }
+    setError("Your account is not linked to a firm. Contact your administrator.");
+  }, [session, isFirmLoading, firmError, firmId, isPlatformAdmin, nav]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -30,7 +46,8 @@ export function LoginPage() {
         setError(signInError.message);
         return;
       }
-      nav("/dashboard", { replace: true });
+      // Firm-aware redirect will run as soon as session + firm context load.
+      nav("/", { replace: true });
     } finally {
       setIsSubmitting(false);
     }

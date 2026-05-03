@@ -53,6 +53,10 @@ export function InstanceDetailPanel({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [statusDraft, setStatusDraft] = useState<ComplianceStatus | "">("");
   const [notesDraft, setNotesDraft] = useState("");
+  const [submissionMethodDraft, setSubmissionMethodDraft] = useState("");
+  const [submissionReferenceDraft, setSubmissionReferenceDraft] = useState("");
+  const [receiptDocumentIdDraft, setReceiptDocumentIdDraft] = useState<string>("");
+  const [reviewNotesDraft, setReviewNotesDraft] = useState("");
   const [statusError, setStatusError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -71,13 +75,36 @@ export function InstanceDetailPanel({
   useEffect(() => {
     if (!instance) return;
     setNotesDraft(instance.notes ?? "");
+    setSubmissionMethodDraft(instance.submission_method ?? "");
+    setSubmissionReferenceDraft(instance.submission_reference ?? "");
+    setReceiptDocumentIdDraft(instance.receipt_document_id ?? "");
+    setReviewNotesDraft(instance.review_notes ?? "");
   }, [instance]);
 
   const patchMutation = useMutation({
     mutationFn: () => {
-      const payload: { status?: ComplianceStatus; notes?: string | null } = {};
+      const payload: {
+        status?: ComplianceStatus;
+        notes?: string | null;
+        submission_method?: string | null;
+        submission_reference?: string | null;
+        receipt_document_id?: string | null;
+        review_notes?: string | null;
+      } = {};
       if (statusDraft) payload.status = statusDraft;
       payload.notes = notesDraft;
+      if (submissionMethodDraft.trim() || statusDraft === "submitted") {
+        payload.submission_method = submissionMethodDraft.trim() ? submissionMethodDraft.trim() : null;
+      }
+      if (submissionReferenceDraft.trim() || statusDraft === "submitted") {
+        payload.submission_reference = submissionReferenceDraft.trim() ? submissionReferenceDraft.trim() : null;
+      }
+      if (receiptDocumentIdDraft || statusDraft === "submitted") {
+        payload.receipt_document_id = receiptDocumentIdDraft ? receiptDocumentIdDraft : null;
+      }
+      if (reviewNotesDraft.trim() || statusDraft === "verified") {
+        payload.review_notes = reviewNotesDraft.trim() ? reviewNotesDraft.trim() : null;
+      }
       return complianceInstancesService.patchStatus(instanceId, payload);
     },
     onSuccess: async () => {
@@ -256,12 +283,78 @@ export function InstanceDetailPanel({
                     />
                   </div>
                 </div>
+
+                <div className="grid gap-4 border-t border-slate-100 pt-4 md:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <label className={fieldLabel}>Submission method</label>
+                    <input
+                      className={fieldInput}
+                      value={submissionMethodDraft}
+                      onChange={(e) => setSubmissionMethodDraft(e.target.value)}
+                      disabled={patchMutation.isPending}
+                      placeholder="e.g. VAT portal / Physical submission"
+                    />
+                    <p className={fieldHelper}>Optional, but recommended for audit readiness.</p>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className={fieldLabel}>Submission reference</label>
+                    <input
+                      className={`${fieldInput} font-mono text-xs`}
+                      value={submissionReferenceDraft}
+                      onChange={(e) => setSubmissionReferenceDraft(e.target.value)}
+                      disabled={patchMutation.isPending}
+                      placeholder="e.g. tracking number / acknowledgement id"
+                    />
+                    <p className={fieldHelper}>Required for submit if no receipt document is linked.</p>
+                  </div>
+                  <div className="space-y-1.5 md:col-span-2">
+                    <label className={fieldLabel}>Receipt document</label>
+                    <select
+                      className={fieldSelect}
+                      value={receiptDocumentIdDraft || ""}
+                      onChange={(e) => setReceiptDocumentIdDraft(e.target.value)}
+                      disabled={patchMutation.isPending || docsQuery.isLoading}
+                    >
+                      <option value="">(none)</option>
+                      {(docsQuery.data ?? []).map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.file_name}
+                        </option>
+                      ))}
+                    </select>
+                    <p className={fieldHelper}>Link an uploaded receipt/acknowledgement for this instance.</p>
+                  </div>
+                </div>
+
+                <div className="grid gap-4 border-t border-slate-100 pt-4">
+                  <div className="space-y-1.5">
+                    <label className={fieldLabel}>Review notes</label>
+                    <textarea
+                      className={fieldTextarea}
+                      rows={3}
+                      value={reviewNotesDraft}
+                      onChange={(e) => setReviewNotesDraft(e.target.value)}
+                      disabled={patchMutation.isPending}
+                      placeholder="Optional: approval notes or rejection context."
+                    />
+                    <p className={fieldHelper}>
+                      Only reviewers can mark an instance as verified; notes help document the decision.
+                    </p>
+                  </div>
+                </div>
+
                 {statusError && <PageBanner variant="error">{statusError}</PageBanner>}
                 <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-4">
                   <Button
                     type="button"
                     disabled={
-                      patchMutation.isPending || (!statusDraft && notesDraft === (instance.notes ?? ""))
+                      patchMutation.isPending ||
+                      (!statusDraft &&
+                        notesDraft === (instance.notes ?? "") &&
+                        submissionMethodDraft === (instance.submission_method ?? "") &&
+                        submissionReferenceDraft === (instance.submission_reference ?? "") &&
+                        receiptDocumentIdDraft === (instance.receipt_document_id ?? "") &&
+                        reviewNotesDraft === (instance.review_notes ?? ""))
                     }
                     onClick={() => patchMutation.mutate()}
                   >

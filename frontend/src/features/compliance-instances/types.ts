@@ -15,7 +15,13 @@ export type ComplianceInstance = {
   status: ComplianceStatus;
   is_overdue: boolean;
   submitted_at: string | null;
+  submitted_by_user_id?: string | null;
+  submission_method?: string | null;
+  submission_reference?: string | null;
+  receipt_document_id?: string | null;
   verified_at: string | null;
+  verified_by_user_id?: string | null;
+  review_notes?: string | null;
   notes: string | null;
   created_at: string;
   updated_at: string;

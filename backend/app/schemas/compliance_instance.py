@@ -15,6 +15,8 @@ class ComplianceInstanceRead(BaseModel):
 
     id: uuid.UUID
     compliance_item_id: uuid.UUID
+    assigned_user_id: uuid.UUID | None = None
+    assigned_user_full_name: str | None = None
     due_date: datetime
     status: ComplianceInstanceStatus
     is_overdue: bool = Field(
@@ -22,7 +24,13 @@ class ComplianceInstanceRead(BaseModel):
         description="Computed: due before start of today (UTC) and status is not submitted/verified",
     )
     submitted_at: datetime | None
+    submitted_by_user_id: uuid.UUID | None = None
+    submission_method: str | None = None
+    submission_reference: str | None = None
+    receipt_document_id: uuid.UUID | None = None
     verified_at: datetime | None
+    verified_by_user_id: uuid.UUID | None = None
+    review_notes: str | None = Field(default=None, max_length=50_000)
     notes: str | None = Field(default=None, max_length=50_000)
     created_at: datetime
     updated_at: datetime
@@ -64,4 +72,13 @@ class ComplianceInstanceStatusPatch(BaseModel):
         default=None,
         description="When set, transition instance to this status (subject to server rules)",
     )
+    assigned_user_id: uuid.UUID | None = Field(
+        default=None,
+        description="Assign instance to a staff member (or null to unassign) when provided",
+    )
     notes: str | None = Field(default=None, max_length=50_000, description="Replace notes when provided")
+
+    submission_method: str | None = Field(default=None, max_length=80)
+    submission_reference: str | None = Field(default=None, max_length=200)
+    receipt_document_id: uuid.UUID | None = None
+    review_notes: str | None = Field(default=None, max_length=50_000)

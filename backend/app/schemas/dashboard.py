@@ -24,6 +24,16 @@ class DashboardSummaryResponse(BaseModel):
         ge=0,
         description="Due in the next 30 days after the current ISO week ends, not verified",
     )
+    submitted_pending_review_count: int = Field(
+        default=0,
+        ge=0,
+        description="Submitted instances awaiting reviewer verification",
+    )
+    submitted_missing_receipt_count: int = Field(
+        default=0,
+        ge=0,
+        description="Submitted instances missing both receipt_document_id and submission_reference",
+    )
     recent_instances: list[ComplianceInstanceRead] = Field(
         default_factory=list,
         description="Ten most recently updated instances in scope",

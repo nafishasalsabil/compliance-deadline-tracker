@@ -199,7 +199,7 @@ export function DashboardPage() {
 
   const verifiedThis = verifiedThisQuery.data?.length ?? 0;
   const verifiedPrev = verifiedPrevQuery.data?.length ?? 0;
-  const pendingReview = submittedQuery.data?.length ?? 0;
+  const pendingReview = summaryQuery.data?.submitted_pending_review_count ?? (submittedQuery.data?.length ?? 0);
 
   const pendingThis = useMemo(() => {
     const rows = submittedQuery.data ?? [];
@@ -367,7 +367,7 @@ export function DashboardPage() {
 
           {summaryQuery.data && (
             <>
-              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
                 <MetricCard
                   title="Overdue"
                   value={summaryQuery.data.overdue_count}
@@ -399,6 +399,13 @@ export function DashboardPage() {
                   hint="Submitted, awaiting verification."
                   to={`${instancesBase}&status=submitted`}
                   trend={submittedQuery.isSuccess ? formatTrend(pendingThis - pendingPrev, range) : null}
+                />
+                <MetricCard
+                  title="Missing receipt"
+                  value={summaryQuery.data.submitted_missing_receipt_count}
+                  tone="warning"
+                  hint="Submitted filings missing both receipt doc and reference."
+                  to={`${instancesBase}&status=submitted`}
                 />
               </div>
 

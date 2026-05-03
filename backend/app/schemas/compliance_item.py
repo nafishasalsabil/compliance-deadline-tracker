@@ -37,6 +37,20 @@ class ComplianceItemCreate(BaseModel):
     company_id: uuid.UUID
     title: str = Field(min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=50_000)
+
+    # Compliance register fields (optional)
+    regulation_area: str | None = Field(default=None, max_length=80)
+    authority_name: str | None = Field(default=None, max_length=200)
+    legal_basis: str | None = Field(default=None, max_length=50_000)
+    submission_channel: str | None = Field(default=None, max_length=120)
+    internal_owner_role: str | None = Field(default=None, max_length=120)
+
+    # Risk metadata (optional)
+    risk_rating: str | None = Field(default=None, max_length=40)
+    risk_notes: str | None = Field(default=None, max_length=50_000)
+    penalty_notes: str | None = Field(default=None, max_length=50_000)
+    lead_time_days: int | None = Field(default=None, ge=0, le=3650)
+
     frequency: ComplianceFrequency
     day_of_month: int | None = Field(default=None, ge=1, le=31)
     month_of_year: int | None = Field(default=None, ge=1, le=12)
@@ -57,6 +71,18 @@ class ComplianceItemCreate(BaseModel):
 class ComplianceItemUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=50_000)
+
+    regulation_area: str | None = Field(default=None, max_length=80)
+    authority_name: str | None = Field(default=None, max_length=200)
+    legal_basis: str | None = Field(default=None, max_length=50_000)
+    submission_channel: str | None = Field(default=None, max_length=120)
+    internal_owner_role: str | None = Field(default=None, max_length=120)
+
+    risk_rating: str | None = Field(default=None, max_length=40)
+    risk_notes: str | None = Field(default=None, max_length=50_000)
+    penalty_notes: str | None = Field(default=None, max_length=50_000)
+    lead_time_days: int | None = Field(default=None, ge=0, le=3650)
+
     frequency: ComplianceFrequency | None = None
     day_of_month: int | None = Field(default=None, ge=1, le=31)
     month_of_year: int | None = Field(default=None, ge=1, le=12)
@@ -84,6 +110,18 @@ class ComplianceItemRead(BaseModel):
     company_id: uuid.UUID
     title: str
     description: str | None
+
+    regulation_area: str | None
+    authority_name: str | None
+    legal_basis: str | None
+    submission_channel: str | None
+    internal_owner_role: str | None
+
+    risk_rating: str | None
+    risk_notes: str | None
+    penalty_notes: str | None
+    lead_time_days: int | None
+
     frequency: ComplianceFrequency
     day_of_month: int | None
     month_of_year: int | None

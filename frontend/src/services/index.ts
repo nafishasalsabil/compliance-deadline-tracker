@@ -6,4 +6,5 @@ export { complianceItemsService } from "./complianceItems";
 export { complianceInstancesService } from "./complianceInstances";
 export { dashboardService } from "./dashboard";
 export { documentsService } from "./documents";
+export * from "./firms";
 

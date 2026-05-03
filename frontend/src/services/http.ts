@@ -11,6 +11,24 @@ export function toApiError(e: unknown): ApiError {
     const status = (e as any).status;
     const message = (e as any).message;
     if (typeof status === "number" && typeof message === "string") {
+      // Many FastAPI errors come back as JSON like {"detail":"..."} but our fetch
+      // helper currently stores the raw response text. Try to unwrap it so UI
+      // shows a human-friendly message.
+      const trimmed = message.trim();
+      if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+        try {
+          const parsed = JSON.parse(trimmed) as any;
+          const detail =
+            typeof parsed?.detail === "string"
+              ? parsed.detail
+              : Array.isArray(parsed?.detail)
+                ? parsed.detail.map((d: any) => d?.msg ?? String(d)).join(", ")
+                : null;
+          if (detail) return { status, message: detail };
+        } catch {
+          // ignore JSON parsing errors
+        }
+      }
       return { status, message };
     }
   }

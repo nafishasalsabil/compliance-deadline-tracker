@@ -67,7 +67,9 @@ class DashboardService:
         q = self._summary_scope_query(user_id, company_id)
         if q is None:
             return 0
-        return int(q.filter(*criteria).count())
+        # Count by id only to avoid selecting optional/deferred columns.
+        row = q.with_entities(func.count(ComplianceInstance.id)).filter(*criteria).scalar()
+        return int(row or 0)
 
     def _urgent_instances(
         self,
@@ -219,6 +221,22 @@ class DashboardService:
             ComplianceInstance.due_date <= upcoming_horizon_end,
         )
 
+        submitted_pending_review_count = self._count_in_scope(
+            user_id,
+            company_id,
+            ComplianceInstance.status == ComplianceInstanceStatus.submitted,
+        )
+        submitted_missing_receipt_count = self._count_in_scope(
+            user_id,
+            company_id,
+            ComplianceInstance.status == ComplianceInstanceStatus.submitted,
+            ComplianceInstance.receipt_document_id.is_(None),
+            or_(
+                ComplianceInstance.submission_reference.is_(None),
+                ComplianceInstance.submission_reference == "",
+            ),
+        )
+
         recent = (
             self.db.query(ComplianceInstance)
             .options(self._instance_load_options())
@@ -243,6 +261,8 @@ class DashboardService:
             due_today_count=due_today_count,
             due_this_week_count=due_this_week_count,
             upcoming_count=upcoming_count,
+            submitted_pending_review_count=submitted_pending_review_count,
+            submitted_missing_receipt_count=submitted_missing_receipt_count,
             recent_instances=recent,
             urgent_instances=urgent_instances,
             recent_activity=recent_activity,

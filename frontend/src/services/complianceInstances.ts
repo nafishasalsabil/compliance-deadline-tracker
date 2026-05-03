@@ -11,7 +11,12 @@ export type ListComplianceInstancesQuery = {
 
 export type PatchComplianceInstanceStatusInput = {
   status?: ComplianceStatus;
+  assigned_user_id?: string | null;
   notes?: string | null;
+  submission_method?: string | null;
+  submission_reference?: string | null;
+  receipt_document_id?: string | null;
+  review_notes?: string | null;
 };
 
 export const complianceInstancesService = {

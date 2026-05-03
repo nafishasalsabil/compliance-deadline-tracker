@@ -20,3 +20,11 @@ class ComplianceInstanceStatus(str, enum.Enum):
     submitted = "submitted"
     verified = "verified"
     overdue = "overdue"
+
+
+class DocumentCheckStatus(str, enum.Enum):
+    """Checklist status for a required/optional document on an instance."""
+
+    missing = "missing"
+    provided = "provided"
+    waived = "waived"

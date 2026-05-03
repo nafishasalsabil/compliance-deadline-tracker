@@ -11,7 +11,9 @@ from sqlalchemy.orm import Session, joinedload
 from app.models.activity_log import ActivityLog
 from app.models.compliance_instance import ComplianceInstance
 from app.models.compliance_item import ComplianceItem
+from app.models.document import Document
 from app.models.enums import ComplianceInstanceStatus
+from app.models.user import User
 from app.schemas.compliance_instance import ComplianceInstanceStatusPatch
 from app.services.access import accessible_company_ids
 from app.services.recurrence_service import RecurrenceService
@@ -121,6 +123,7 @@ class ComplianceInstanceService:
         instance: ComplianceInstance,
         *,
         actor_user_id: uuid.UUID,
+        actor_can_verify: bool = False,
         payload: ComplianceInstanceStatusPatch,
     ) -> ComplianceInstance:
         data = payload.model_dump(exclude_unset=True)
@@ -131,9 +134,44 @@ class ComplianceInstanceService:
         if "notes" in data:
             instance.notes = data["notes"]
 
+        if "review_notes" in data:
+            instance.review_notes = data["review_notes"]
+
+        if "submission_method" in data:
+            instance.submission_method = data["submission_method"]
+        if "submission_reference" in data:
+            instance.submission_reference = data["submission_reference"]
+        if "receipt_document_id" in data:
+            rid = data.get("receipt_document_id")
+            if rid is not None:
+                doc = self.db.get(Document, rid)
+                if doc is None or doc.compliance_instance_id != instance.id:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail="Receipt document not found for this instance",
+                    )
+            instance.receipt_document_id = rid
+
+        if "assigned_user_id" in data:
+            next_assignee = data.get("assigned_user_id")
+            if next_assignee is not None and self.db.get(User, next_assignee) is None:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Assigned user not found")
+            instance.assigned_user_id = next_assignee
+
         new_status = data.get("status")
         if new_status is not None and new_status != instance.status:
-            self._apply_status_transition(instance, new_status)
+            if new_status == ComplianceInstanceStatus.submitted:
+                has_receipt = instance.receipt_document_id is not None
+                has_ref = bool((instance.submission_reference or "").strip())
+                if not (has_receipt or has_ref):
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        detail="Submitting requires a receipt document or a submission reference",
+                    )
+            if new_status == ComplianceInstanceStatus.verified and not actor_can_verify:
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Reviewer approval required")
+
+            self._apply_status_transition(instance, new_status, actor_user_id=actor_user_id)
             self._append_activity(
                 actor_user_id=actor_user_id,
                 instance=instance,
@@ -172,7 +210,13 @@ class ComplianceInstanceService:
             )
         return reloaded
 
-    def _apply_status_transition(self, instance: ComplianceInstance, next_status: ComplianceInstanceStatus) -> None:
+    def _apply_status_transition(
+        self,
+        instance: ComplianceInstance,
+        next_status: ComplianceInstanceStatus,
+        *,
+        actor_user_id: uuid.UUID,
+    ) -> None:
         allowed: dict[ComplianceInstanceStatus, set[ComplianceInstanceStatus]] = {
             ComplianceInstanceStatus.pending: {
                 ComplianceInstanceStatus.in_progress,
@@ -199,5 +243,7 @@ class ComplianceInstanceService:
         instance.status = next_status
         if next_status == ComplianceInstanceStatus.submitted:
             instance.submitted_at = now
+            instance.submitted_by_user_id = actor_user_id
         if next_status == ComplianceInstanceStatus.verified:
             instance.verified_at = now
+            instance.verified_by_user_id = actor_user_id

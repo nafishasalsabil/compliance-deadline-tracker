@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.models.enums import ComplianceInstanceStatus
-from app.routes.deps import CurrentUser, ensure_company_access, get_current_user
+from app.routes.deps import CurrentUser, ensure_company_access, ensure_company_reviewer, get_current_user
 from app.schemas.compliance_instance import ComplianceInstanceRead, ComplianceInstanceStatusPatch
 from app.schemas.document import DocumentRead
 from app.services.compliance_instance_service import ComplianceInstanceService
@@ -76,5 +76,14 @@ def patch_instance_status(
     instance = service.get_by_id(instance_id)
     if instance is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Instance not found")
-    ensure_company_access(db, user, instance.compliance_item.company_id)
-    return service.patch_status(instance, actor_user_id=user.id, payload=payload)
+    company_id = instance.compliance_item.company_id
+    ensure_company_access(db, user, company_id)
+
+    data = payload.model_dump(exclude_unset=True)
+    next_status = data.get("status")
+    actor_can_verify = False
+    if next_status == ComplianceInstanceStatus.verified:
+        ensure_company_reviewer(db, user, company_id)
+        actor_can_verify = True
+
+    return service.patch_status(instance, actor_user_id=user.id, actor_can_verify=actor_can_verify, payload=payload)

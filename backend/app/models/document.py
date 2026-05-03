@@ -27,6 +27,9 @@ class Document(Base, UUIDPrimaryKeyMixin):
 
     uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
-    compliance_instance: Mapped["ComplianceInstance"] = relationship(back_populates="documents")
+    compliance_instance: Mapped["ComplianceInstance"] = relationship(
+        back_populates="documents",
+        foreign_keys=[compliance_instance_id],
+    )
     uploaded_by: Mapped["User | None"] = relationship(back_populates="uploaded_documents", foreign_keys=[uploaded_by_user_id])
 

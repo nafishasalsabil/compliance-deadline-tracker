@@ -10,6 +10,18 @@ export type CreateComplianceItemInput = {
   company_id: string;
   title: string;
   description?: string | null;
+
+  regulation_area?: string | null;
+  authority_name?: string | null;
+  legal_basis?: string | null;
+  submission_channel?: string | null;
+  internal_owner_role?: string | null;
+
+  risk_rating?: string | null;
+  risk_notes?: string | null;
+  penalty_notes?: string | null;
+  lead_time_days?: number | null;
+
   frequency: ComplianceFrequency;
   day_of_month?: number | null;
   month_of_year?: number | null;
@@ -22,6 +34,15 @@ export type UpdateComplianceItemInput = Partial<
     CreateComplianceItemInput,
     | "title"
     | "description"
+    | "regulation_area"
+    | "authority_name"
+    | "legal_basis"
+    | "submission_channel"
+    | "internal_owner_role"
+    | "risk_rating"
+    | "risk_notes"
+    | "penalty_notes"
+    | "lead_time_days"
     | "frequency"
     | "day_of_month"
     | "month_of_year"

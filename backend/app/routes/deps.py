@@ -63,10 +63,11 @@ def ensure_company_access(db: Session, user: CurrentUser, company_id: uuid.UUID)
     Raises if the user cannot access `company_id`.
 
     Membership rule:
-    - user must have a row in company_memberships for the company_id
+    - user can access if they have a direct company_memberships row OR belong to the company's firm
     """
     from app.models.company import Company
     from app.models.company_membership import CompanyMembership
+    from app.models.firm_membership import FirmMembership
 
     company = db.get(Company, company_id)
     if company is None:
@@ -80,7 +81,16 @@ def ensure_company_access(db: Session, user: CurrentUser, company_id: uuid.UUID)
         .filter(CompanyMembership.company_id == company_id, CompanyMembership.user_id == user.id)
         .first()
     )
-    if membership is None:
+    firm_access = False
+    if membership is None and company.firm_id is not None:
+        firm_access = (
+            db.query(FirmMembership.id)
+            .filter(FirmMembership.user_id == user.id, FirmMembership.firm_id == company.firm_id)
+            .first()
+            is not None
+        )
+
+    if membership is None and not firm_access:
         # Prefer 404 to avoid leaking whether a company exists to other tenants.
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found")
 
@@ -110,6 +120,46 @@ def ensure_company_admin(db: Session, user: CurrentUser, company_id: uuid.UUID) 
     role = membership[0] if membership else None
     if role != "admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not allowed to manage members")
+
+
+def ensure_company_reviewer(db: Session, user: CurrentUser, company_id: uuid.UUID) -> None:
+    """
+    Checker/approver access within a company.
+
+    Current rule (MVP):
+    - platform admins can review
+    - company membership role == admin can review
+    - firm membership role in {owner, manager} can review (for the firm's client companies)
+    """
+    ensure_company_access(db, user, company_id)
+    if user.is_platform_admin:
+        return
+
+    from app.models.company import Company
+    from app.models.company_membership import CompanyMembership
+    from app.models.firm_membership import FirmMembership
+
+    membership = (
+        db.query(CompanyMembership.role)
+        .filter(CompanyMembership.company_id == company_id, CompanyMembership.user_id == user.id)
+        .first()
+    )
+    role = membership[0] if membership else None
+    if role == "admin":
+        return
+
+    company = db.get(Company, company_id)
+    if company is not None and company.firm_id is not None:
+        firm_row = (
+            db.query(FirmMembership.role)
+            .filter(FirmMembership.user_id == user.id, FirmMembership.firm_id == company.firm_id)
+            .first()
+        )
+        firm_role = firm_row[0] if firm_row else None
+        if firm_role in ("owner", "manager"):
+            return
+
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Reviewer approval required")
 
 
 def require_company_admin(

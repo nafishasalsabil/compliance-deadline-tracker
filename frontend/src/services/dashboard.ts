@@ -30,6 +30,8 @@ export type DashboardSummaryResponse = {
   due_today_count: number;
   due_this_week_count: number;
   upcoming_count: number;
+  submitted_pending_review_count: number;
+  submitted_missing_receipt_count: number;
   recent_instances: DashboardRecentInstance[];
   urgent_instances: DashboardRecentInstance[];
   recent_activity: DashboardActivityLog[];

@@ -52,10 +52,11 @@ class UserService:
         if user is None:
             user = User(id=user_id, email=(email or "").strip().lower())
             self.db.add(user)
-            self.db.commit()
-            self.db.refresh(user)
+            # Flush first so any membership inserts cannot violate FK constraints.
+            self.db.flush()
             self._claim_invitations(user=user)
             self.db.commit()
+            self.db.refresh(user)
             return user
 
         normalized = (email or "").strip().lower() if email else None
